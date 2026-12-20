@@ -2,7 +2,7 @@ import { test as base, expect, type Page, type Locator } from '@playwright/test'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -11,7 +11,7 @@ type Server = {
   url: string
   api: string
   password: string
-  startAgent(token: string): Promise<void>
+  startAgent(token: string): Promise<(nextToken: string) => Promise<void>>
 }
 const project = resolve(import.meta.dirname, '..', '..')
 const bin = resolve(project, 'bin', 'singprobe')
@@ -66,6 +66,12 @@ async function runServer(demo: boolean, use: (server: Server) => Promise<void>) 
     })
     stopAgent = stopOnTeardown(probe)
     await once(probe, 'spawn')
+    return async function replaceToken(nextToken: string) {
+      // Keep the same process running and never expose a partial credential.
+      const staged = join(dir, 'agent.token.next')
+      await writeFile(staged, nextToken, { mode: 0o600, flag: 'wx' })
+      await rename(staged, tokenPath)
+    }
   }
   let error: Error | undefined
   child.on('error', cause => { error = cause })

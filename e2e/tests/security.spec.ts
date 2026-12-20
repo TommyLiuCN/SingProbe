@@ -1,5 +1,5 @@
 import type { APIRequestContext } from '@playwright/test'
-import type { Latest, NodeFields, TargetFields } from '../../web/src/types.js'
+import type { Latest, NodeFields, TargetFields, VPS } from '../../web/src/types.js'
 import { expect, test } from './fixtures.js'
 
 const node: NodeFields = {
@@ -164,6 +164,63 @@ test('同一探针只写入授权样本，成功、失败与缺测互相独立',
     expect.objectContaining({ node_id: first.node.id, target_id: echo.id, status: 'missing', latency_ms: null, loss_pct: null }),
   ]))
   expect(await (await admin.get(`${api}/latest?node_id=${other.node.id}`)).json()).toEqual([])
+})
+
+test('独立 Linux 探针不停机换钥，吊销后须重新发放密钥才能接入', async ({ request, production }) => {
+  // Two credential changes each take up to one 15-second heartbeat interval.
+  test.setTimeout(65_000)
+  const { api, password, url } = production
+  const headers = { Origin: url }
+  expect((await request.post(`${api}/login`, { headers, data: { password } })).ok()).toBe(true)
+  const created = await request.post(`${api}/nodes`, { headers, data: node })
+  expect(created.status()).toBe(201)
+  const { node: saved, token: first } = await created.json()
+  const endpoint = `${api}/nodes/${saved.id}`
+  const machine = async (): Promise<VPS> => {
+    const response = await request.get(`${api}/nodes`)
+    expect(response.ok()).toBe(true)
+    const [current] = await response.json()
+    expect(current.id).toBe(saved.id)
+    return current
+  }
+  const waitOnline = async () => {
+    await expect.poll(async () => (await machine()).online, { timeout: 22_000 }).toBe(true)
+    const current = await machine()
+    expect(current.revoked).toBe(false)
+    expect(current.system.cores).toBeGreaterThan(0)
+    return current.last_seen
+  }
+  const rotate = async () => {
+    const response = await request.post(`${endpoint}/rotate`, { headers, data: {} })
+    expect(response.ok()).toBe(true)
+    const { token } = await response.json()
+    expect(/^sp_[\w-]{43}$/.test(token)).toBe(true)
+    expect(await machine()).toMatchObject({ online: false, revoked: false, last_seen: 0 })
+    return token as string
+  }
+
+  expect(saved).toMatchObject({ online: false, revoked: false, last_seen: 0 })
+  const replaceToken = await production.startAgent(first)
+  const registered = await waitOnline()
+  expect(registered).toBeGreaterThan(0)
+
+  const second = await rotate()
+  expect((await heartbeat(request, api, first)).status()).toBe(401)
+  await replaceToken(second)
+  const reconnected = await waitOnline()
+  expect(reconnected).toBeGreaterThan(registered)
+
+  expect((await request.post(`${endpoint}/revoke`, { headers, data: {} })).status()).toBe(204)
+  expect((await heartbeat(request, api, second)).status()).toBe(401)
+  expect(await machine()).toMatchObject({ online: false, revoked: true, last_seen: 0 })
+
+  const third = await rotate()
+  expect((await heartbeat(request, api, second)).status()).toBe(401)
+  await replaceToken(third)
+  expect(await waitOnline()).toBeGreaterThan(reconnected)
+  expect((await request.delete(endpoint, { headers })).status()).toBe(204)
+  expect((await heartbeat(request, api, third)).status()).toBe(401)
+  expect(await (await request.get(`${api}/nodes`)).json()).toEqual([])
 })
 
 test('独立 Linux 探针完成心跳，本地授权为空时明确缺测', async ({ request, production }) => {
