@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import type { Page } from '@playwright/test'
-import type { Analysis, Criterion, Target } from '../../web/src/types.js'
+import type { Analysis, Criterion, Measure, Target } from '../../web/src/types.js'
 import { expect, test, openConsole, painted } from './fixtures.js'
 
 async function analysisAfter(
@@ -109,6 +109,42 @@ test('历史预设、北京时间自定义窗口、热力图和三种真实下�
   expect(html).not.toMatch(/<script\b|<iframe\b/i)
 })
 
+async function verifyScores(page: Page, report: Analysis) {
+  const decreasing = (value: Measure, limit: number) =>
+    value === null ? null : Math.max(0, 100 - 100 * value / limit)
+  for (const row of report.nodes) {
+    const { node, summary, components } = row
+    const monthly = node.price / node.billing_months
+    const attempts = summary.ok + summary.failed
+    const expected: Record<Criterion, Measure> = {
+      latency: decreasing(summary.latency_ms, 300),
+      jitter: decreasing(summary.jitter_ms, 50),
+      loss: decreasing(summary.loss_pct, 10),
+      availability: attempts ? 100 * summary.ok / attempts : null,
+      throughput: summary.avg_mbps === null ? null : Math.min(100, summary.avg_mbps),
+      cost: decreasing(monthly, 200),
+    }
+    expect(row.monthly_cost).toBeCloseTo(monthly)
+    let weighted = 0, total = 0
+    for (const key of Object.keys(expected) as Criterion[]) {
+      const component = expected[key]
+      if (component === null) {
+        expect(components[key]).toBeNull()
+        continue
+      }
+      expect(components[key]).toBeCloseTo(component, 5)
+      const weight = report.settings.weights[key]
+      weighted += component * weight
+      total += weight
+    }
+    if (attempts && total) expect(row.score).toBeCloseTo(weighted / total, 5)
+    else expect(row.score).toBeNull()
+  }
+  const table = page.getByRole('table', { name: '网络表现与性价比' })
+  const cells = table.getByRole('row').filter({ hasText: '综合性价比' }).getByRole('cell')
+  await expect(cells).toHaveText(report.nodes.map(row => row.score?.toFixed(2) ?? '—'))
+}
+
 test('对比可排除某个节点，月均成本与有效权重评分可复算', async ({ page, demo }) => {
   await openConsole(page, demo, '/compare')
   const boxes = page.getByRole('checkbox')
@@ -117,23 +153,14 @@ test('对比可排除某个节点，月均成本与有效权重评分可复算',
     p => p.get('node_ids')?.split(',').length === 2)
   expect(report.nodes).toHaveLength(2)
   expect(report.bandwidth_target?.kind).toBe('throughput')
-  for (const row of report.nodes) {
-    const { node, summary, components } = row
-    expect(row.monthly_cost).toBeCloseTo(node.price / node.billing_months)
+  for (const { summary } of report.nodes) {
     expect(summary.peak_mbps).toBeGreaterThanOrEqual(summary.avg_mbps!)
     expect(summary.p99).toBeGreaterThanOrEqual(summary.p95!)
     expect(summary.p95).toBeGreaterThanOrEqual(summary.p50!)
-    let weighted = 0, total = 0
-    for (const key of Object.keys(components) as Criterion[]) {
-      const component = components[key]
-      const weight = report.settings.weights[key]
-      if (component == null || !weight) continue
-      weighted += component * weight
-      total += weight
-    }
-    expect(row.score).toBeCloseTo(weighted / total, 5)
   }
+  await verifyScores(page, report)
   const without = await analysisAfter(page, () => page.getByLabel('下载目标').selectOption('0'),
     p => !p.has('bandwidth_target_id') && p.get('node_ids')?.split(',').length === 2)
   expect(without.nodes.every(row => row.components.throughput === null)).toBe(true)
+  await verifyScores(page, without)
 })

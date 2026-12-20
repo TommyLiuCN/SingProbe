@@ -1,5 +1,5 @@
 import type { APIRequestContext } from '@playwright/test'
-import type { Latest, NodeFields, TargetFields, VPS } from '../../web/src/types.js'
+import type { Analysis, Latest, NodeFields, Settings, TargetFields, VPS } from '../../web/src/types.js'
 import { expect, test } from './fixtures.js'
 
 const node: NodeFields = {
@@ -164,6 +164,46 @@ test('同一探针只写入授权样本，成功、失败与缺测互相独立',
     expect.objectContaining({ node_id: first.node.id, target_id: echo.id, status: 'missing', latency_ms: null, loss_pct: null }),
   ]))
   expect(await (await admin.get(`${api}/latest?node_id=${other.node.id}`)).json()).toEqual([])
+
+  await test.step('按目标分析同一秒的样本，区分零分与无评分', async () => {
+    const settings: Settings = await (await admin.get(`${api}/settings`)).json()
+    const beijing = (offset: number) => new Date((at + 8 * 3600 + offset) * 1000).toISOString().slice(11, 16)
+    const weights = { latency: 1, jitter: 0, loss: 0, availability: 3, throughput: 100, cost: 0 }
+    const configure = async (start: string, end: string, next: Settings['weights']) => {
+      const data = { ...settings, peak_start: start, peak_end: end, weights: next }
+      expect((await admin.put(`${api}/settings`, { headers, data })).ok()).toBe(true)
+    }
+    const analyze = async (id: number) => {
+      const res = await admin.get(`${api}/analysis?target_id=${id}&from=${at}&to=${at + 1}`)
+      expect(res.ok()).toBe(true)
+      const report: Analysis = await res.json()
+      expect(report.nodes).toHaveLength(1)
+      const [row] = report.nodes
+      expect(row.node.id).toBe(first.node.id)
+      expect(row.series).toEqual([{ at, ...row.summary }])
+      return row
+    }
+
+    await configure(beijing(0), beijing(60), weights)
+    const success = await analyze(tcp.id)
+    expect(success.peak).toEqual(success.summary)
+    expect(success.summary).toMatchObject({ ok: 1, failed: 0, missing: 0, latency_ms: 42, availability: 100 })
+    expect(success.components).toMatchObject({ latency: 86, availability: 100, cost: 95, throughput: null })
+    // Exclude unavailable throughput and zero-weight cost from the denominator.
+    expect(success.score).toBeCloseTo((86 + 3 * 100) / 4, 6)
+    const failure = await analyze(tls.id)
+    expect(failure.summary).toMatchObject({ ok: 0, failed: 1, missing: 0, latency_ms: null, availability: 0 })
+    expect(failure.score).toBe(0)
+    const missing = await analyze(echo.id)
+    expect(missing.summary).toMatchObject({ ok: 0, failed: 0, missing: 1, latency_ms: null, availability: null })
+    expect(missing.score).toBeNull()
+
+    await configure(beijing(-60), beijing(0), { ...weights, latency: 0, availability: 0 })
+    const reweighted = await analyze(tcp.id)
+    expect(reweighted.off_peak).toEqual(success.summary)
+    expect(reweighted.peak.ok).toBe(0)
+    expect(reweighted.score).toBeNull()
+  })
 })
 
 test('独立 Linux 探针不停机换钥，吊销后须重新发放密钥才能接入', async ({ request, production }) => {
