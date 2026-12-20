@@ -107,7 +107,13 @@ func (s *Server) routes(web fs.FS) {
 	m.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { failure(w, 404, "接口不存在") })
 	if web != nil {
 		files := http.FileServerFS(web)
-		m.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+		// A method-specific "GET /" conflicts with the all-method /api/ fallback.
+		m.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead {
+				w.Header().Set("Allow", "GET, HEAD")
+				http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+				return
+			}
 			// Serve only regular build artifacts. Never list directories.
 			if r.URL.Path != "/" {
 				info, err := fs.Stat(web, strings.TrimPrefix(r.URL.Path, "/"))

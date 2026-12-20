@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -17,7 +18,11 @@ const baseTime int64 = 1790000000
 
 func testDB(t testing.TB) *sql.DB {
 	t.Helper()
-	db, err := Open(filepath.Join(t.TempDir(), "测试 ?mode=ro&.db"), false)
+	name := "测试 ?mode=ro&.db"
+	if runtime.GOOS == "windows" {
+		name = "测试 #mode=ro%26.db" // Windows forbids '?' in file names.
+	}
+	db, err := Open(filepath.Join(t.TempDir(), name), false)
 	if err != nil {
 		t.Fatal(err)
 	}
