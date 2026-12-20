@@ -1,0 +1,23 @@
+/bin/
+/data/
+/artifacts/
+*.sqlite*
+*.db
+*.db-shm
+*.db-wal
+.env
+.env.*
+!.env.example
+node_modules/
+web/dist/
+*.tsbuildinfo
+playwright-report/
+test-results/
+coverage.out
+*.log
+.DS_Store
+
+# Local credentials and agent traffic state
+*.db.key
+*.sqlite.key
+singprobe-agent-state.json

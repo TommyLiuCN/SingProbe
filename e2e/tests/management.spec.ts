@@ -1,0 +1,120 @@
+import type { Page } from '@playwright/test'
+import { expect, test, openConsole } from './fixtures.js'
+
+async function login(page: Page, password: string) {
+  await page.getByLabel('管理员密码').fill(password)
+  await page.getByRole('button', { name: '登录', exact: true }).click()
+}
+
+async function saveToken(page: Page) {
+  const dialog = page.getByRole('dialog', { name: '保存探针密钥' })
+  const field = dialog.getByLabel('探针密钥', { exact: true })
+  await expect(field).toHaveAttribute('readonly', '')
+  const secret = await field.inputValue()
+  expect(/^sp_[\w-]{43}$/.test(secret)).toBe(true)
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: '我已保存密钥' }).click()
+  await expect(field).toHaveCount(0)
+  const leaked = await page.evaluate(() =>
+    /sp_[\w-]{43}/.test(JSON.stringify([localStorage, sessionStorage, location.href, document.body.textContent])))
+  expect(leaked).toBe(false)
+  return secret
+}
+
+test('生产模式从登录到登记、修改、轮换、吊销和删除节点', async ({ production, page }) => {
+  await openConsole(page, production)
+  await login(page, 'only-a-wrong-test-password')
+  await expect(page.getByRole('alert')).toContainText('密码')
+  await login(page, production.password)
+  await expect(page.getByRole('heading', { level: 1, name: '全局概览' })).toBeVisible()
+  await expect(page.getByText('模拟数据')).toHaveCount(0)
+  await expect(page.getByText('尚未接入 VPS')).toBeVisible()
+  await page.getByRole('link', { name: 'VPS 列表' }).click()
+  await page.getByRole('button', { name: '添加节点' }).click()
+  const form = page.getByRole('dialog', { name: '添加节点' })
+  const name = '本地验收 A'
+  for (const [label, value] of [
+    ['节点名称', name], ['服务商', '验收云'], ['地区', '中国香港'], ['线路类型', '精品优化线路'],
+    ['配置', '1 vCPU / 1 GB / 20 GB'], ['价格（元）', '144'], ['付费周期（月）', '12'],
+    ['到期日期', '2099-11-30'],
+  ]) await form.getByLabel(label, { exact: true }).fill(value)
+  await form.getByRole('button', { name: '创建节点' }).click()
+  const first = await saveToken(page)
+  const row = page.getByRole('row').filter({ hasText: name })
+  await expect(row).toContainText('¥12.00')
+  await expect(row).toContainText('待接入')
+  await row.getByText(name, { exact: true }).click()
+  await page.getByRole('button', { name: '编辑节点' }).click()
+  const edit = page.getByRole('dialog', { name: '编辑节点' })
+  await edit.getByLabel('节点名称').fill('本地验收 B')
+  await edit.getByRole('button', { name: '保存修改' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: '本地验收 B' })).toBeVisible()
+  await page.getByRole('button', { name: '轮换密钥' }).click()
+  await page.getByRole('button', { name: '确认轮换' }).click()
+  const second = await saveToken(page)
+  expect(first !== second).toBe(true)
+  const revoke = page.getByRole('button', { name: '吊销密钥' })
+  await revoke.click()
+  await page.getByRole('button', { name: '确认吊销' }).click()
+  await expect(revoke).toBeDisabled()
+  await page.reload()
+  await expect(revoke).toBeDisabled()
+  await page.getByRole('button', { name: '删除节点' }).click()
+  await page.getByRole('button', { name: '确认删除' }).click()
+  await expect(page.getByText('尚未添加节点')).toBeVisible()
+  await page.getByRole('button', { name: '退出登录' }).click()
+  await expect(page.getByLabel('管理员密码')).toBeVisible()
+  await page.reload()
+  await expect(page.getByLabel('管理员密码')).toBeVisible()
+})
+
+test('下载目标需要明确授权，默认停用并限制频率与字节数', async ({ page, production }) => {
+  const { url, password, api } = production
+  const headers = { Origin: url }
+  expect((await page.request.post(`${api}/login`, { headers, data: { password } })).ok()).toBe(true)
+  const created = await page.request.post(`${api}/nodes`, {
+    headers, data: { name: '无探针节点', price: 0, billing_months: 1 },
+  })
+  expect(created.ok()).toBe(true)
+  await openConsole(page, production, '/monitor')
+  await page.getByRole('link', { name: '目标管理' }).click()
+  await page.getByRole('button', { name: '添加目标' }).click()
+  const form = page.getByRole('dialog', { name: '添加目标' })
+  await form.getByLabel('目标名称').fill('样本下载')
+  await form.getByRole('combobox', { name: '测量类型' }).selectOption('throughput')
+  await form.getByLabel('公网域名或 IP').fill('127.0.0.1')
+  await form.getByLabel('请求路径').fill('/sample.bin')
+  await expect(form.getByRole('switch', { name: '启用监测' })).not.toBeChecked()
+  await expect(form.getByLabel('采样间隔（秒）')).toHaveAttribute('min', '3600')
+  await expect(form.getByLabel('单次下载量（字节）')).toHaveAttribute('max', '8388608')
+  await form.getByRole('checkbox', { name: '无探针节点' }).check()
+  const save = form.getByRole('button', { name: '创建目标' })
+  await save.click()
+  const consent = form.getByRole('checkbox', { name: /我已获授权/ })
+  await expect(consent).toBeFocused()
+  expect(await (await page.request.get(`${api}/targets`)).json()).toEqual([])
+  await consent.check()
+  await save.click()
+  await expect(form.getByRole('alert')).toContainText('公网')
+  await form.getByLabel('公网域名或 IP').fill('download.example.test')
+  await save.click()
+  const table = page.getByRole('table', { name: '监测目标' })
+  await expect(table).toContainText('停用')
+  await expect(table).toContainText('目标 → VPS')
+  await expect(table).toContainText('download.example.test:443/sample.bin')
+  await table.getByRole('button', { name: '编辑目标 样本下载' }).click()
+  const edit = page.getByRole('dialog', { name: '编辑目标' })
+  await expect(edit.getByLabel('公网域名或 IP')).toBeDisabled()
+  await expect(edit.getByLabel('单次下载量（字节）')).toBeDisabled()
+  await edit.getByRole('switch', { name: '启用监测' }).click()
+  await edit.getByRole('checkbox', { name: /我已获授权/ }).check()
+  await edit.getByRole('button', { name: '保存修改' }).click()
+  await expect(table).toContainText('启用')
+  await page.getByRole('link', { name: '实时监测', exact: true }).click()
+  await expect(page.getByRole('table', { name: '最新测量' })).toContainText('暂无测量')
+  await page.getByRole('link', { name: '目标管理' }).click()
+  await table.getByRole('button', { name: '删除目标 样本下载' }).click()
+  await page.getByRole('button', { name: '确认删除' }).click()
+  await expect(page.getByText('暂无监测目标')).toBeVisible()
+})

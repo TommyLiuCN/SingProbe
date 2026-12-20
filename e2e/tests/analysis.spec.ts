@@ -1,0 +1,139 @@
+import { readFile } from 'node:fs/promises'
+import type { Page } from '@playwright/test'
+import type { Analysis, Criterion, Target } from '../../web/src/types.js'
+import { expect, test, openConsole, painted } from './fixtures.js'
+
+async function analysisAfter(
+  page: Page, change: () => Promise<unknown>, match: (params: URLSearchParams) => boolean,
+): Promise<Analysis> {
+  const received = page.waitForResponse(response => {
+    const url = new URL(response.url())
+    return url.pathname === '/api/v1/analysis' && match(url.searchParams)
+  })
+  await change()
+  const response = await received
+  expect(response.ok()).toBe(true)
+  return response.json()
+}
+
+async function exportReport(page: Page, kind: 'json' | 'html' | 'csv') {
+  await page.getByRole('button', { name: '导出', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '导出评测数据' })
+  await expect(dialog).toContainText('模拟数据')
+  const incoming = page.waitForEvent('download')
+  await dialog.getByRole('button', { name: new RegExp(kind, 'i') }).click()
+  const download = await incoming
+  expect(download.suggestedFilename()).toContain('-demo-')
+  expect(download.suggestedFilename().endsWith('.' + kind)).toBe(true)
+  const body = await readFile(await download.path(), 'utf8')
+  await download.delete()
+  return body
+}
+
+test('切换图例、抖动指标与 IPv6 服务时重新取得独立序列', async ({ page, demo }) => {
+  await openConsole(page, demo)
+  await painted(page.getByRole('img', { name: '网络延迟趋势' }))
+  const nodes = await (await page.request.get(`${demo.api}/nodes`)).json()
+  const first = page.getByRole('button', { name: nodes[0].name, exact: true })
+  await first.click()
+  await expect(first).toHaveAttribute('aria-pressed', 'false')
+  await first.click()
+  await expect(first).toHaveAttribute('aria-pressed', 'true')
+  const metrics = page.getByRole('group', { name: '图表指标' })
+  await metrics.getByRole('button', { name: '抖动', exact: true }).click()
+  await painted(page.getByRole('img', { name: '网络抖动趋势' }))
+
+  const targets: Target[] = await (await page.request.get(`${demo.api}/targets`)).json()
+  const ipv6 = targets.find(t => t.kind === 'tcp' && t.family === 6)!
+  const report = await analysisAfter(page,
+    () => page.getByLabel('监测目标').selectOption(String(ipv6.id)),
+    p => p.get('target_id') === String(ipv6.id))
+  expect(report.target.family).toBe(6)
+  expect(report.target.kind).toBe('tcp')
+  expect(report.nodes).toHaveLength(3)
+  for (const n of report.nodes) {
+    expect(n.summary.latency_ms).toBeGreaterThan(0)
+    expect(n.summary.loss_pct).toBeNull()
+  }
+  await expect(metrics.getByRole('button', { name: '丢包率' })).toHaveCount(0)
+})
+
+test('历史预设、北京时间自定义窗口、热力图和三种真实下载', async ({ page, demo }) => {
+  await openConsole(page, demo, '/history')
+  const time = page.getByLabel('时间范围', { exact: true })
+  const heat = page.getByRole('img', { name: /延迟热力图/ }).first()
+  await painted(heat)
+  for (const [value, days] of [['30d', 30], ['7d', 7], ['24h', 1]] as const) {
+    if (await time.inputValue() === value) continue
+    const report = await analysisAfter(page, () => time.selectOption(value),
+      p => Number(p.get('to')) - Number(p.get('from')) === days * 86400)
+    expect(report.to - report.from).toBe(days * 86400)
+    expect(report.demo).toBe(true)
+    expect(report.nodes[0].summary.ok).toBeGreaterThan(0)
+    await painted(heat)
+  }
+
+  const yesterday = new Date(Date.now() - 16 * 3600_000).toISOString().slice(0, 10)
+  const start = yesterday + 'T18:30'
+  const end = yesterday + 'T23:30'
+  const from = Date.parse(start + ':00+08:00') / 1000
+  const to = Date.parse(end + ':00+08:00') / 1000
+  await time.selectOption('custom')
+  const dialog = page.getByRole('dialog', { name: '自定义时间范围' })
+  await dialog.getByLabel('开始时间').fill(start)
+  await dialog.getByLabel('结束时间').fill(start)
+  const apply = dialog.getByRole('button', { name: '应用范围' })
+  await apply.click()
+  await expect(dialog.getByRole('alert')).toContainText('结束时间应晚于开始时间')
+  await dialog.getByLabel('结束时间').fill(end)
+  const report = await analysisAfter(page, () => apply.click(),
+    p => Number(p.get('from')) === from && Number(p.get('to')) === to)
+  await painted(heat)
+  for (const row of report.nodes) {
+    expect(row.peak.ok).toBeGreaterThan(0)
+    expect(row.off_peak.ok).toBeGreaterThan(0)
+    expect(row.summary.ok).toBe(row.peak.ok + row.off_peak.ok)
+  }
+
+  const json: Analysis = JSON.parse(await exportReport(page, 'json'))
+  expect(json).toMatchObject({ demo: true, from, to, target: { id: report.target.id } })
+  expect(json.nodes.map(n => n.summary)).toEqual(report.nodes.map(n => n.summary))
+  const csv = await exportReport(page, 'csv')
+  expect(csv).toContain('latency_ms')
+  expect(csv).toContain('模拟数据')
+  expect(csv).toContain(`summary,${from},${to},`)
+  const html = await exportReport(page, 'html')
+  expect(html).toContain('模拟数据')
+  expect(html).toContain('网络质量评测报告')
+  expect(html).toContain(start.replace('T', ' '))
+  expect(html).not.toMatch(/<script\b|<iframe\b/i)
+})
+
+test('对比可排除某个节点，月均成本与有效权重评分可复算', async ({ page, demo }) => {
+  await openConsole(page, demo, '/compare')
+  const boxes = page.getByRole('checkbox')
+  await expect(boxes).toHaveCount(3)
+  const report = await analysisAfter(page, () => boxes.first().uncheck(),
+    p => p.get('node_ids')?.split(',').length === 2)
+  expect(report.nodes).toHaveLength(2)
+  expect(report.bandwidth_target?.kind).toBe('throughput')
+  for (const row of report.nodes) {
+    const { node, summary, components } = row
+    expect(row.monthly_cost).toBeCloseTo(node.price / node.billing_months)
+    expect(summary.peak_mbps).toBeGreaterThanOrEqual(summary.avg_mbps!)
+    expect(summary.p99).toBeGreaterThanOrEqual(summary.p95!)
+    expect(summary.p95).toBeGreaterThanOrEqual(summary.p50!)
+    let weighted = 0, total = 0
+    for (const key of Object.keys(components) as Criterion[]) {
+      const component = components[key]
+      const weight = report.settings.weights[key]
+      if (component == null || !weight) continue
+      weighted += component * weight
+      total += weight
+    }
+    expect(row.score).toBeCloseTo(weighted / total, 5)
+  }
+  const without = await analysisAfter(page, () => page.getByLabel('下载目标').selectOption('0'),
+    p => !p.has('bandwidth_target_id') && p.get('node_ids')?.split(',').length === 2)
+  expect(without.nodes.every(row => row.components.throughput === null)).toBe(true)
+})

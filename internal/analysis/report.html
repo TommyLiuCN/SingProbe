@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>{{if .Demo}}模拟数据 · {{end}}{{.Target.Name}} · 网络质量评测报告 · SingProbe</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eff4fa;color:#142c49;font:14px/1.65 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1160px;margin:auto;padding:32px 24px}
+header,section{border-radius:12px;margin-bottom:18px;padding:24px 28px;background:white;border:1px solid #dce5ef;overflow-wrap:anywhere}
+header{background:#102d4b;color:white;border:0}
+header p{color:#d2e1ef}
+.flex{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;justify-content:space-between}
+.brand{display:flex;gap:9px;align-items:center;font-size:19px;font-weight:700;letter-spacing:.1px}
+.tag{background:#13675f;color:white;border-radius:6px;padding:4px 10px;font-weight:600}
+.demo{color:#673800;background:#ffe0a3}
+h1,h2,h3,p{margin:0}
+h1{font-size:26px;letter-spacing:.05em;margin:20px 0 8px}
+h2{font-size:18px;font-weight:650}
+h3{font-size:14px;margin-bottom:6px}
+p+p{margin-top:4px}
+.muted,footer{font-size:13px;color:#506986}
+.scroll{overflow-x:auto;margin:16px 0 12px}
+table{border-collapse:collapse;width:100%;text-align:right;font-size:13px;white-space:nowrap}
+th,td{border-bottom:1px solid #e4ebf3;padding:10px 8px}
+th{font-weight:600;font-size:12px;color:#49627f;background:#f2f6fa}
+th:first-child,td:first-child{text-align:left}
+td:first-child{white-space:normal;min-width:78px;max-width:220px;font-weight:600}
+strong{color:#0965ae}
+.score{font-size:22px}
+figure{margin:18px 0}
+figcaption{font-weight:600}
+.grid{display:block;width:100%;height:122px;margin:4px 0}
+.components{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:13px;color:#506986}
+.components b{color:#142c49;font-weight:600}
+.empty{text-align:center;background:#f5f8fc;padding:18px;color:#506986;border-radius:6px}
+.notes p{margin-top:8px}
+footer{text-align:center}
+@media(max-width:640px){main{padding:12px}header,section{padding:18px}h1{font-size:21px}.grid{height:94px}}
+@media print{
+ @page{size:A4 landscape;margin:10mm}
+ body{background:white;font-size:12px;print-color-adjust:exact}
+ main{padding:0;max-width:none}
+ header,section{break-inside:avoid;border-radius:4px;padding:14px;margin-bottom:12px}
+ .scroll{overflow:visible;margin:10px 0}
+ th,td{font-size:11px;padding:6px}
+ .grid{height:90px}
+ figure{margin:10px 0}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="flex"><div class="brand">
+    <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><path d="M2 16h6l4-10 7 20 5-13 3 3h3" stroke="#4dd6da" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-width="3.5"/></svg>
+    SingProbe
+  </div>
+  {{if .Demo}}<span class="tag demo">演示模式 · 全部为模拟数据</span>{{else}}<span class="tag">探针观测</span>{{end}}</div>
+  <h1>网络质量评测报告</h1>
+  <p>{{instant .From}} 至 {{instant .To}}（北京时间，结束时刻不计入）</p>
+  <p>主目标 #{{.Target.ID}} {{.Target.Name}} &nbsp;·&nbsp; {{.Target.Kind}} / IPv{{.Target.Family}} &nbsp;·&nbsp; {{endpoint .Target}} &nbsp;·&nbsp; {{direction .Target}}</p>
+  {{with .BandwidthTarget}}<p>下载目标 #{{.ID}} {{.Name}} &nbsp;·&nbsp; IPv{{.Family}} &nbsp;·&nbsp; {{endpoint .}} &nbsp;·&nbsp; {{direction .}}</p>{{end}}
+</header>
+<section>
+  <div class="flex"><h2>节点对比</h2><span class="muted">{{len .Nodes}} 个节点 &nbsp;·&nbsp; 高峰 {{.Settings.PeakStart}} – {{.Settings.PeakEnd}}</span></div>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>节点</th><th>综合分</th><th>月均成本（元）</th><th>延迟 ms</th><th>抖动 ms</th><th>丢包率</th><th>可用率</th><th>平均 / 峰值 Mbps</th><th>成功 / 失败 / 缺测估计</th></tr></thead>
+      <tbody>
+      {{range .Nodes}}
+      <tr><td>{{.Node.Name}}</td><td><strong>{{metric .Score}}</strong></td><td>{{printf "%.2f" .MonthlyCost}}</td>{{with .Summary}}<td>{{metric .LatencyMS}}</td><td>{{metric .JitterMS}}</td><td>{{percent .LossPct}}</td><td>{{percent .Availability}}</td><td>{{metric .AvgMbps}} / {{metric .PeakMbps}}</td><td>{{.OK}} / {{.Failed}} / {{.Missing}}</td>{{end}}</tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+  <p class="muted">“—” 表示无有效数据。各节点的有效子项或观测覆盖程度可能不同，请结合采样次数解读评分。</p>
+</section>
+{{range .Nodes}}
+<section>
+  <div class="flex"><h2>{{.Node.Name}} <span class="muted">#{{.Node.ID}}</span></h2><span>综合分 &nbsp;<strong class="score">{{metric .Score}}</strong></span></div>
+  <p class="muted">{{.Node.Provider}} &nbsp;·&nbsp; {{.Node.Region}} &nbsp;·&nbsp; {{.Node.Line}} &nbsp;·&nbsp; {{printf "%.2f" .Node.Price}} 元 / {{.Node.BillingMonths}} 个月</p>
+  {{with chart $ .Series}}
+  <figure>
+    <figcaption class="flex"><span>{{.Label}}趋势</span><span class="muted">每 {{$.Step}} 秒汇总</span></figcaption>
+    {{if .Path}}
+    <div class="muted">{{printf "%.2f" .High}} {{.Unit}}</div>
+    <svg class="grid" viewBox="0 0 960 140" preserveAspectRatio="none" role="img" aria-label="{{.Label}}时间序列">
+      <path stroke="#e0e8f1" stroke-width="1" vector-effect="non-scaling-stroke" fill="none" d="M0 8h960M0 39h960M0 70h960M0 101h960M0 132h960"/>
+      <path stroke="#116ab5" stroke-width="2" vector-effect="non-scaling-stroke" fill="none" stroke-linecap="round" stroke-linejoin="round" d="{{.Path}}"/>
+    </svg>
+    <div class="muted">{{printf "%.2f" .Low}} {{.Unit}}</div>
+    <div class="flex muted"><span>{{instant $.From}}</span><span>{{instant $.To}}</span></div>
+    {{else}}<div class="empty">本时段暂无{{.Label}}样本</div>{{end}}
+  </figure>
+  {{end}}
+  <div class="scroll">
+    <table>
+      <thead><tr><th>时段</th><th>延迟 ms</th><th>P50</th><th>P95</th><th>P99</th><th>抖动 ms</th><th>丢包率</th><th>可用率</th><th>平均 / 峰值 Mbps</th><th>成功 / 失败 / 缺测估计</th></tr></thead>
+      <tbody>
+        <tr><td>全时段</td>{{template "metrics" .Summary}}</tr>
+        <tr><td>高峰</td>{{template "metrics" .Peak}}</tr>
+        <tr><td>非高峰</td>{{template "metrics" .OffPeak}}</tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="components"><b>子项得分</b>
+    <span>延迟 {{metric (index .Components "latency")}}</span><span>抖动 {{metric (index .Components "jitter")}}</span>
+    <span>丢包 {{metric (index .Components "loss")}}</span><span>可用率 {{metric (index .Components "availability")}}</span>
+    <span>吞吐 {{metric (index .Components "throughput")}}</span><span>成本 {{metric (index .Components "cost")}}</span>
+  </div>
+</section>
+{{end}}
+<section class="notes">
+  <h2>统计口径与评分</h2>
+  <p>延迟、抖动与丢包率分别按有值的样本求均值。P50、P95、P99 为延迟的最近秩百分位数（ms）。可用率为成功次数除以成功与失败次数之和。下载速率只统计成功的下载任务。</p>
+  <p>缺测取明确缺测数与排期应测数减去实际尝试数两者的较大值，按各窗口独立估计。缺测不参与可用率计算。图中断点表示该时间段没有可用的指标值。</p>
+  {{if gt .RetainedFrom .From}}<p>较早记录已按保留策略清理，{{instant .RetainedFrom}} 之前的时段不参与缺测估算。</p>{{end}}
+  {{if .Archived}}<p>本报告含小时归档。归档按分钟起点归入区间，含归档延迟的百分位数按 0.1 ms 分组估算。</p>{{end}}
+  {{with .Settings.Weights}}<p>权重 &nbsp;·&nbsp; 延迟 {{.Latency}} &nbsp;·&nbsp; 抖动 {{.Jitter}} &nbsp;·&nbsp; 丢包 {{.Loss}} &nbsp;·&nbsp; 可用率 {{.Availability}} &nbsp;·&nbsp; 吞吐 {{.Throughput}} &nbsp;·&nbsp; 成本 {{.Cost}}</p>{{end}}
+  <p>延迟、抖动、丢包与月均成本得分为 100 ×（1 − 指标值 ÷ 上限），相应上限为 300 ms、50 ms、10% 和 200 元/月。可用率得分为百分数，吞吐得分为平均下载速率 ÷ 100 Mbps × 100。各项均限制在 0 至 100 分。</p>
+  <p>综合分为有效子项的加权平均值，缺项和零权重不计。主目标没有有效尝试或没有有效权重时不评分。月均成本为账期价格除以账期月数。</p>
+</section>
+<footer>SingProbe v{{version}} &nbsp;·&nbsp; 北京时间 UTC+8{{if .Demo}} &nbsp;·&nbsp; 本报告仅含模拟数据{{end}}</footer>
+</main>
+</body>
+</html>
+{{define "metrics"}}<td>{{metric .LatencyMS}}</td><td>{{metric .P50}}</td><td>{{metric .P95}}</td><td>{{metric .P99}}</td><td>{{metric .JitterMS}}</td><td>{{percent .LossPct}}</td><td>{{percent .Availability}}</td><td>{{metric .AvgMbps}} / {{metric .PeakMbps}}</td><td>{{.OK}} / {{.Failed}} / {{.Missing}}</td>{{end}}
