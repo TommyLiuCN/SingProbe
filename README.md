@@ -29,6 +29,7 @@ curl -fsS 'http://127.0.0.1:9000/api/v1/analysis?target_id=1&bandwidth_target_id
 
 - [架构与设计决策](docs/architecture.md)
 - [v1 接口契约](docs/contract.md)
+- [OpenAPI 3.1 接口定义](docs/openapi.yaml)
 - [演示数据与场景](docs/demo.md)
 - [告警与通知](docs/alerts.md)
 - [Playwright 测试说明](e2e/README.md)

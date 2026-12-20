@@ -1,0 +1,1195 @@
+openapi: 3.1.0
+info:
+  title: SingProbe 控制端 API
+  version: 0.1.0
+  description: |
+    对应 v0.1.0 开发分支。所有路径从控制端根目录开始。时间戳为 Unix 秒，时间窗口为左闭右开，展示及高峰划分使用北京时间 UTC+8。金额以人民币元计。
+    管理员使用登录响应设置的 HttpOnly 会话 Cookie，探针只能调用心跳接口。演示实例自动认证管理员，仅允许修改模拟设置与告警规则，禁止真实上报及通知配置。
+    写请求发送 application/json，空体 DELETE 可省略 Content-Type。浏览器写请求须同源，禁止 Sec-Fetch-Site 为 cross-site。非浏览器客户端可省略 Origin。WebSocket 必须发送同源 Origin。
+    所有查询字符串最长 4096 字节，超出返回 414。普通写入上限 32 KiB，心跳 256 KiB。明确超限返回 413，流式 JSON 解码失败返回 400。解码时拒绝顶层 null、未知字段和多余 JSON 值。
+    除文件下载和 WebSocket 协议握手外，响应为 JSON 或空的 204。未列明的 HTTP 错误使用 Error 对象。不要将密码、Cookie、探针密钥或通知配置写入日志。
+servers:
+  - url: /
+security:
+  - AdminSession: []
+tags:
+  - { name: 运行状态 }
+  - { name: 会话 }
+  - { name: 节点 }
+  - { name: 目标 }
+  - { name: 探针 }
+  - { name: 分析 }
+  - { name: 告警 }
+  - { name: 设置 }
+paths:
+  /healthz:
+    get:
+      operationId: health
+      tags: [运行状态]
+      summary: 检查存储连通性
+      security: []
+      responses:
+        '200':
+          description: 存储可用
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        default: { $ref: '#/components/responses/OtherError' }
+  /api/v1/session:
+    get:
+      operationId: getSession
+      tags: [会话]
+      summary: 查询认证状态、演示标记与控制端版本
+      security: [{ AdminSession: [] }, {}]
+      responses:
+        '200':
+          description: 查询成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        default: { $ref: '#/components/responses/OtherError' }
+  /api/v1/login:
+    post:
+      operationId: login
+      tags: [会话]
+      summary: 创建管理员会话
+      description: 每个来源地址每分钟最多 10 次尝试，演示模式返回 403。成功后更换当前会话并设置 12 小时 Cookie。
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Login' }
+      responses:
+        '204': { $ref: '#/components/responses/LoginSuccess' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/MediaType' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/OtherError' }
+  /api/v1/logout:
+    post:
+      operationId: logout
+      tags: [会话]
+      summary: 注销并清除当前会话
+      description: 使当前 Cookie 失效。已连接的 WebSocket 在下次刷新或保活检查时关闭。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmptyAction' }
+      responses:
+        '204': { $ref: '#/components/responses/LogoutSuccess' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/MediaType' }
+        default: { $ref: '#/components/responses/OtherError' }
+  /api/v1/ws:
+    get:
+      operationId: watchUpdates
+      tags: [会话]
+      summary: 订阅只读 WebSocket 刷新通知
+      description: 使用 ws 或 wss 升级，必须携带同源 Origin。最多 100 个连接。每 20 秒发送 Ping，读取期限为 55 秒，Pong 可续期。收到文本或二进制数据帧即断开。通知可合并，收到通知或重连后重新获取有权限的快照。
+      x-server-message: { $ref: '#/components/schemas/Refresh' }
+      parameters:
+        - { $ref: '#/components/parameters/SocketOrigin' }
+        - { $ref: '#/components/parameters/Upgrade' }
+        - { $ref: '#/components/parameters/Connection' }
+        - { $ref: '#/components/parameters/SocketKey' }
+        - { $ref: '#/components/parameters/SocketVersion' }
+      responses:
+        '101': { $ref: '#/components/responses/Upgrade' }
+        '400': { $ref: '#/components/responses/HandshakeError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        default: { $ref: '#/components/responses/OtherError' }
+  /api/v1/nodes:
+    get:
+      operationId: listNodes
+      tags: [节点]
+      summary: 列出节点和最近心跳信息
+      responses:
+        '200':
+          description: 查询成功
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Node' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/OtherError' }
+    post:
+      operationId: createNode
+      tags: [节点]
+      summary: 创建节点并一次性返回探针密钥
+      description: 演示模式禁止。最多 256 台。请立即安全保存返回的密钥。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NodeInput' }
+      responses:
+        '201':
+          description: 节点已创建，密钥仅本次可见
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreatedNode' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/MediaType' }
+        default: { $ref: '#/components/responses/OtherError' }
+  /api/v1/nodes/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/ID' }
+    put:
+      operationId: updateNode
+      tags: [节点]
+      summary: 替换节点资料
+      description: 演示模式禁止。提交完整资料。省略的可选字段恢复为零值。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NodeInput' }
+      responses:
+        '200':
+          description: 已保存
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Node' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/MediaType' }
+        default: { $ref: '#/components/responses/OtherError' }
+    delete:
+      operationId: deleteNode
+      tags: [节点]
+      summary: 删除节点和关联的历史、事件及分配
+      description: 演示模式禁止。
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/OtherError' }
+  /api/v1/nodes/{id}/rotate:
+    parameters:
+      - { $ref: '#/components/parameters/ID' }
+    post:
+      operationId: rotateNodeKey
+      tags: [节点]
+      summary: 轮换密钥并立即作废旧密钥
+      description: 演示模式禁止。新密钥只返回一次。轮换后清空最近心跳时间，等待探针重新接入。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmptyAction' }
+      responses:
+        '200':
+          description: 新密钥仅本次可见
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IssuedKey' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/MediaType' }
+        default: { $ref: '#/components/responses/OtherError' }
+  /api/v1/nodes/{id}/revoke:
+    parameters:
+      - { $ref: '#/components/parameters/ID' }
+    post:
+      operationId: revokeNodeKey
+      tags: [节点]
+      summary: 吊销探针密钥并保留节点资料
+      description: 演示模式禁止。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmptyAction' }
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/MediaType' }
+        default: { $ref: '#/components/responses/OtherError' }
+  /api/v1/targets:
+    get:
+      operationId: listTargets
+      tags: [目标]
+      summary: 读取全部目标和节点分配
+      responses:
+        '200':
+          description: 查询成功
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Target' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/OtherError' }
+    post:
+      operationId: createTarget
+      tags: [目标]
+      summary: 创建已获授权的单服务监测目标
+      description: 演示模式禁止。最多 256 个目标。每节点最多分配 32 项，同时启用的下载任务最多 2 项。禁止同一节点重复启用同一服务。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TargetInput' }
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Target' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/MediaType' }
+        default: { $ref: '#/components/responses/OtherError' }
+  /api/v1/targets/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/ID' }
+    put:
+      operationId: updateTarget
+      tags: [目标]
+      summary: 更新名称、启用状态、间隔或节点分配
+      description: 演示模式禁止。提交完整目标。若提供非零 id，须与路径一致。更换协议、主机、端口、路径、地址族或下载量需新建目标。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TargetUpdate' }
+      responses:
+        '200':
+          description: 已保存
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Target' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/MediaType' }
+        default: { $ref: '#/components/responses/OtherError' }
+    delete:
+      operationId: deleteTarget
+      tags: [目标]
+      summary: 删除目标及关联的历史和事件
+      description: 演示模式禁止。
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/OtherError' }
+  /api/v1/agent/heartbeat:
+    post:
+      operationId: heartbeat
+      tags: [探针]
+      summary: 上报系统信息和测量结果，获取本节点任务
+      description: 演示模式禁止。建议每 15 秒上报，首次 results 传空数组。服务端从凭据确定节点。同一密钥间隔不足 3 秒或单个来源每分钟超过 2400 次可返回 429。包级错误返回 4xx，未分配、过期、重复、过密或不合规的单条结果可被跳过，200 不保证每条均入库。探针还须独立校验本地授权。
+      security: [{ AgentToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Heartbeat' }
+      responses:
+        '200':
+          description: 当前授权任务
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Plan' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/MediaType' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/OtherError' }
+  /api/v1/latest:
+    get:
+      operationId: listLatest
+      tags: [分析]
+      summary: 每个已分配的节点和目标返回最后一次测量
+      description: 未产生测量的组合不返回。
+      parameters:
+        - { $ref: '#/components/parameters/NodeFilter' }
+      responses:
+        '200':
+          description: 查询成功
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Latest' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/OtherError' }
+  /api/v1/analysis:
+    get:
+      operationId: getAnalysis
+      tags: [分析]
+      summary: 按目标查询时序、汇总、时段统计与评分
+      description: 仅比较同一服务、协议、方向和地址族。下载目标单独选择。查询和导出共享每来源每分钟 120 次的限制，控制端同时处理最多 3 个分析请求，排队 2 秒后返回 429，计算超时 45 秒。
+      parameters:
+        - { $ref: '#/components/parameters/TargetID' }
+        - { $ref: '#/components/parameters/NodeIDs' }
+        - { $ref: '#/components/parameters/BandwidthID' }
+        - { $ref: '#/components/parameters/From' }
+        - { $ref: '#/components/parameters/To' }
+        - { $ref: '#/components/parameters/Step' }
+      responses:
+        '200':
+          description: 按实际步长聚合的结果
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Analysis' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '504': { $ref: '#/components/responses/Timeout' }
+        default: { $ref: '#/components/responses/OtherError' }
+  /api/v1/export:
+    get:
+      operationId: exportReport
+      tags: [分析]
+      summary: 下载与分析接口口径一致的文件
+      description: 格式由 format 参数选择。限流和超时与分析接口共享。演示文件名包含 -demo，结果标明模拟来源。
+      parameters:
+        - { $ref: '#/components/parameters/Format' }
+        - { $ref: '#/components/parameters/TargetID' }
+        - { $ref: '#/components/parameters/NodeIDs' }
+        - { $ref: '#/components/parameters/BandwidthID' }
+        - { $ref: '#/components/parameters/From' }
+        - { $ref: '#/components/parameters/To' }
+        - { $ref: '#/components/parameters/Step' }
+      responses:
+        '200': { $ref: '#/components/responses/Download' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '504': { $ref: '#/components/responses/Timeout' }
+        default: { $ref: '#/components/responses/OtherError' }
+  /api/v1/events:
+    get:
+      operationId: listEvents
+      tags: [告警]
+      summary: 按开始时间和事件编号降序查询事件
+      parameters:
+        - { $ref: '#/components/parameters/NodeFilter' }
+        - { $ref: '#/components/parameters/Active' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: 查询成功
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Event' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/OtherError' }
+  /api/v1/rules:
+    get:
+      operationId: listRules
+      tags: [告警]
+      summary: 读取七条告警规则
+      responses:
+        '200':
+          description: 查询成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Rules' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/OtherError' }
+    put:
+      operationId: replaceRules
+      tags: [告警]
+      summary: 一次替换全部七条规则
+      description: 按类型各提交一条。演示模式可修改，不外发通知。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Rules' }
+      responses:
+        '200':
+          description: 已保存
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Rules' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/MediaType' }
+        default: { $ref: '#/components/responses/OtherError' }
+  /api/v1/channels:
+    get:
+      operationId: getChannels
+      tags: [告警]
+      summary: 查询通知渠道启用状态
+      responses:
+        '200':
+          description: 仅包含是否已配置的布尔值
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Channels' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/OtherError' }
+    put:
+      operationId: updateChannels
+      tags: [告警]
+      summary: 局部更新或清空通知渠道
+      description: 演示模式禁止。省略字段保留原值，清空必须显式传空字符串。修改或清除渠道会删除其待发消息和原有恢复标记。不会回显凭据或发送测试通知。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChannelInput' }
+      responses:
+        '200':
+          description: 仅包含是否已配置的布尔值
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Channels' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/MediaType' }
+        default: { $ref: '#/components/responses/OtherError' }
+  /api/v1/settings:
+    get:
+      operationId: getSettings
+      tags: [设置]
+      summary: 读取高峰时段、评分权重与保留期
+      responses:
+        '200':
+          description: 查询成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Settings' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/OtherError' }
+    put:
+      operationId: replaceSettings
+      tags: [设置]
+      summary: 替换全部分析与保留设置
+      description: 演示模式可修改。缩短保留期后，维护任务可能永久清除历史记录。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Settings' }
+      responses:
+        '200':
+          description: 已保存
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Settings' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/MediaType' }
+        default: { $ref: '#/components/responses/OtherError' }
+components:
+  securitySchemes:
+    AdminSession:
+      type: apiKey
+      in: cookie
+      name: sp_session
+      description: 登录返回的 HttpOnly、SameSite=Strict 会话。TLS 或配置 HTTPS 公开源时带 Secure。演示模式自动认证。
+    AgentToken:
+      type: http
+      scheme: bearer
+      bearerFormat: SingProbe
+      description: 仅用于心跳。使用节点创建或轮换时返回的 sp_ 前缀密钥。
+
+  parameters:
+    ID:
+      name: id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/ID' }
+    NodeFilter:
+      name: node_id
+      in: query
+      description: 仅查询指定节点。省略或 0 表示不过滤。
+      schema: { type: integer, format: int64, minimum: 0 }
+    TargetID:
+      name: target_id
+      in: query
+      required: true
+      description: 主服务目标编号。
+      schema: { $ref: '#/components/schemas/ID' }
+    NodeIDs:
+      name: node_ids
+      in: query
+      description: 逗号分隔的节点编号，按输入顺序返回。省略时使用主目标当前分配的节点。
+      style: form
+      explode: false
+      schema:
+        type: array
+        minItems: 1
+        maxItems: 16
+        uniqueItems: true
+        items: { $ref: '#/components/schemas/ID' }
+      example: [1, 2]
+    BandwidthID:
+      name: bandwidth_target_id
+      in: query
+      description: 独立的 throughput 下载目标编号。省略或 0 表示无附加下载目标。主目标为下载服务时不能另选其他目标。
+      schema: { type: integer, format: int64, minimum: 0 }
+    From:
+      name: from
+      in: query
+      description: 包含的起始秒。默认等于实际 to 减 86400，必须早于 to，查询跨度最多 730 天。
+      schema: { $ref: '#/components/schemas/UnixTime' }
+    To:
+      name: to
+      in: query
+      description: 不包含的结束秒。默认及上限为控制端当前秒加 1，超出时截断至该值。
+      schema: { $ref: '#/components/schemas/UnixTime' }
+    Step:
+      name: step
+      in: query
+      description: 汇总步长，单位为秒。省略或 0 时自动选择。为了将时序限制在 1500 点内，控制端可增大步长，实际值见响应 step。
+      schema: { type: integer, format: int64, minimum: 0, maximum: 63072000, default: 0 }
+    Format:
+      name: format
+      in: query
+      required: true
+      schema: { type: string, enum: [csv, json, html] }
+    Active:
+      name: active
+      in: query
+      description: true 仅查询进行中事件，false 包含所有状态。
+      schema: { type: boolean, default: false }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 500, default: 100 }
+    SocketOrigin:
+      in: header
+      name: Origin
+      description: 须与公开源或当前协议和 Host 一致。
+      required: true
+      schema: { type: string, format: uri }
+    Upgrade:
+      in: header
+      name: Upgrade
+      required: true
+      schema: { type: string, example: websocket }
+    Connection:
+      in: header
+      name: Connection
+      required: true
+      schema: { type: string, example: Upgrade }
+    SocketVersion:
+      in: header
+      name: Sec-WebSocket-Version
+      required: true
+      schema: { type: string, const: '13' }
+    SocketKey:
+      in: header
+      name: Sec-WebSocket-Key
+      required: true
+      description: 由 WebSocket 客户端生成的握手随机数。
+      schema: { type: string, contentEncoding: base64 }
+
+  responses:
+    LoginSuccess:
+      description: 已登录，正文为空。
+      headers:
+        Set-Cookie:
+          description: sp_session 会话 Cookie，路径为 /，有效期 43200 秒。
+          schema: { type: string }
+    LogoutSuccess:
+      description: 已注销，正文为空。
+      headers:
+        Set-Cookie:
+          description: 清除当前 sp_session Cookie。
+          schema: { type: string }
+    NoContent:
+      description: 操作成功，无响应正文。
+    Upgrade:
+      description: 已切换到 WebSocket 协议。后续每个文本帧的结构见 Refresh。
+      headers:
+        Connection: { schema: { type: string, example: Upgrade } }
+        Upgrade: { schema: { type: string, example: websocket } }
+        Sec-WebSocket-Accept: { schema: { type: string } }
+    HandshakeError:
+      description: WebSocket 升级请求无效。
+      content:
+        text/plain: { schema: { type: string } }
+    Download:
+      description: JSON 格式直接返回 Analysis，CSV 与 HTML 为 UTF-8 文件。
+      headers:
+        Content-Disposition:
+          schema: { type: string }
+          description: attachment 附件名包含起止时间戳和格式，模拟导出带 demo 标识。
+      content:
+        application/json: { schema: { $ref: '#/components/schemas/Analysis' } }
+        text/csv: { schema: { type: string } }
+        text/html: { schema: { type: string } }
+    BadRequest:
+      description: JSON、参数或字段组合无效。
+      content:
+        application/json: { schema: { $ref: '#/components/schemas/Error' } }
+    Unauthorized:
+      description: 会话缺失或失效，或登录口令、探针凭据无效。
+      content:
+        application/json: { schema: { $ref: '#/components/schemas/Error' } }
+    Forbidden:
+      description: 跨站写入、来源不符或演示环境禁止执行该操作。
+      content:
+        application/json: { schema: { $ref: '#/components/schemas/Error' } }
+    NotFound:
+      description: 指定的节点、目标或其他记录不存在。
+      content:
+        application/json: { schema: { $ref: '#/components/schemas/Error' } }
+    TooLarge:
+      description: 请求正文超出字节上限。
+      content:
+        application/json: { schema: { $ref: '#/components/schemas/Error' } }
+    MediaType:
+      description: 写入需要 application/json。
+      content:
+        application/json: { schema: { $ref: '#/components/schemas/Error' } }
+    RateLimited:
+      description: 请求过于频繁或分析并发已满。
+      content:
+        application/json: { schema: { $ref: '#/components/schemas/Error' } }
+    Unavailable:
+      description: 数据库不可用，或 WebSocket 服务已关闭或已达连接上限。
+      content:
+        application/json: { schema: { $ref: '#/components/schemas/Error' } }
+    Timeout:
+      description: 分析请求超时。
+      content:
+        application/json: { schema: { $ref: '#/components/schemas/Error' } }
+    OtherError:
+      description: 其他错误，包括查询字符串超限 414 和内部错误 500。
+      content:
+        application/json: { schema: { $ref: '#/components/schemas/Error' } }
+
+  schemas:
+    ID:
+      type: integer
+      format: int64
+      minimum: 1
+    UnixTime:
+      type: integer
+      format: int64
+      minimum: 0
+      description: Unix 秒。
+    Percent:
+      type: number
+      minimum: 0
+      maximum: 100
+    OptionalPercent:
+      type: [number, 'null']
+      minimum: 0
+      maximum: 100
+    OptionalValue:
+      type: [number, 'null']
+      minimum: 0
+    Error:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error: { type: string, minLength: 1, example: 请先登录 }
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, const: ok }
+    Session:
+      type: object
+      required: [authenticated, demo, version]
+      properties:
+        authenticated: { type: boolean }
+        demo: { type: boolean }
+        version: { type: string, example: 0.1.0 }
+    Login:
+      type: object
+      additionalProperties: false
+      required: [password]
+      properties:
+        password:
+          type: string
+          format: password
+          writeOnly: true
+          description: 控制端配置的管理员口令，配置时限 12–128 字节、单行、首尾无空白。
+    EmptyAction:
+      type: object
+      additionalProperties: false
+      description: 按 v1 约定发送空 JSON 对象，操作不需要业务字段。
+      example: {}
+    Refresh:
+      type: object
+      required: [type, at]
+      additionalProperties: false
+      properties:
+        type: { type: string, const: refresh }
+        at: { $ref: '#/components/schemas/UnixTime' }
+
+    NodeFields:
+      type: object
+      description: 文本字段不含控制字符或不可见格式字符。名称去除首尾空白后非空。
+      required: [name, billing_months]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 64 }
+        provider: { type: string, maxLength: 80 }
+        region: { type: string, maxLength: 80 }
+        config: { type: string, maxLength: 256 }
+        price: { type: number, minimum: 0, maximum: 100000000, description: 整个付费周期的人民币价格。 }
+        billing_months: { type: integer, minimum: 1, maximum: 120 }
+        line: { type: string, maxLength: 64 }
+        expires:
+          description: 北京时间自然日 YYYY-MM-DD，未设置时为空字符串。
+          type: string
+          pattern: '^([0-9]{4}-[0-9]{2}-[0-9]{2})?$'
+    NodeInput:
+      allOf:
+        - { $ref: '#/components/schemas/NodeFields' }
+      unevaluatedProperties: false
+    Node:
+      type: object
+      allOf:
+        - { $ref: '#/components/schemas/NodeFields' }
+      required: [id, provider, region, config, price, line, expires, last_seen, online, revoked, system]
+      properties:
+        id: { $ref: '#/components/schemas/ID' }
+        last_seen:
+          $ref: '#/components/schemas/UnixTime'
+          description: 最近心跳时间。0 表示尚未接入或密钥已变更。
+        online: { type: boolean }
+        revoked: { type: boolean }
+        system:
+          $ref: '#/components/schemas/System'
+          required: [os, cpu, cores, cpu_percent, memory_mb, memory_percent, disk_gb, disk_percent, load1, version]
+    IssuedKey:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+          pattern: '^sp_[A-Za-z0-9_-]{43}$'
+          description: 仅在创建或轮换时返回，后续以 Authorization Bearer 发送。
+    CreatedNode:
+      type: object
+      allOf:
+        - { $ref: '#/components/schemas/IssuedKey' }
+      required: [node]
+      properties:
+        node: { $ref: '#/components/schemas/Node' }
+    System:
+      type: object
+      additionalProperties: false
+      description: 最近一次心跳的主机信息。上报时未提供的字段使用 Go 零值，last_seen 为 0 时不应视为实测值。
+      properties:
+        os: { type: string, maxLength: 96 }
+        cpu: { type: string, maxLength: 96 }
+        cores: { type: integer, minimum: 0, maximum: 65536 }
+        cpu_percent: { $ref: '#/components/schemas/Percent' }
+        memory_mb: { type: integer, format: int64, minimum: 0, exclusiveMaximum: 1099511627776, description: 内存容量（MiB）。 }
+        memory_percent: { $ref: '#/components/schemas/Percent' }
+        disk_gb: { type: number, minimum: 0, exclusiveMaximum: 1099511627776, description: 磁盘容量（GiB）。 }
+        disk_percent: { $ref: '#/components/schemas/Percent' }
+        load1: { type: number, minimum: 0, exclusiveMaximum: 10000000 }
+        version: { type: string, maxLength: 32 }
+
+    TargetFields:
+      type: object
+      description: |
+        一个目标仅代表一种协议和地址族。仅允许已授权的公网主机，禁止内网、特殊保留地址、地址范围和重定向。
+        ICMP、DNS、路径任务的端口为 0。TCP 端口 1–65535。HTTP、HTTPS、TLS 和下载只允许 80、443、8080、8443。
+        HTTP、HTTPS 和下载必须填写以 / 开头的简单路径，不含连续斜线、跳级、参数、片段和转义。其他协议路径为空。
+        throughput 仅测量目标到 VPS 的 HTTPS 下载，其他任务由 VPS 向目标发起。
+      required: [name, kind, host, family, interval_sec, authorized]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 64 }
+        kind: { type: string, enum: [icmp, tcp, dns, http, https, tls, throughput, trace] }
+        host:
+          type: string
+          minLength: 1
+          maxLength: 253
+          description: 纯域名或不带方括号的 IP，IP 须匹配地址族。DNS 任务仅允许域名。
+        port: { type: integer, minimum: 0, maximum: 65535, default: 0 }
+        path: { type: string, maxLength: 256, default: '' }
+        family: { type: integer, enum: [4, 6] }
+        interval_sec: { type: integer, minimum: 15, maximum: 86400 }
+        max_bytes: { type: integer, minimum: 0, maximum: 8388608, default: 0 }
+        enabled: { type: boolean, default: false }
+        authorized: { type: boolean, const: true, description: 操作者须明确确认已获授权。 }
+      allOf:
+        - if: { properties: { kind: { const: tcp } } }
+          then: { required: [port], properties: { port: { minimum: 1 } } }
+        - if: { properties: { kind: { enum: [icmp, dns, trace] } } }
+          then: { properties: { port: { const: 0 } } }
+          else: { required: [port] }
+        - if: { properties: { kind: { enum: [http, https, tls, throughput] } } }
+          then: { properties: { port: { enum: [80, 443, 8080, 8443] } } }
+        - if: { properties: { kind: { enum: [http, https, throughput] } } }
+          then:
+            required: [path]
+            properties:
+              path: { pattern: '^/[a-zA-Z0-9/_.~-]*$' }
+          else: { properties: { path: { const: '' } } }
+        - if: { properties: { kind: { const: trace } } }
+          then: { properties: { interval_sec: { minimum: 300 } } }
+        - if: { properties: { kind: { const: throughput } } }
+          then:
+            required: [max_bytes]
+            properties:
+              interval_sec: { minimum: 3600 }
+              max_bytes: { minimum: 65536 }
+          else: { properties: { max_bytes: { const: 0 } } }
+    NodeAssignments:
+      type: array
+      maxItems: 16
+      uniqueItems: true
+      items: { $ref: '#/components/schemas/ID' }
+    TargetInput:
+      type: object
+      allOf:
+        - { $ref: '#/components/schemas/TargetFields' }
+      required: [node_ids]
+      properties:
+        id: { type: integer, const: 0, description: 新建时应省略，兼容 Go 结构体的默认值 0。编号由控制端分配。 }
+        node_ids: { $ref: '#/components/schemas/NodeAssignments', minItems: 1 }
+      unevaluatedProperties: false
+    TargetUpdate:
+      type: object
+      allOf:
+        - { $ref: '#/components/schemas/TargetFields' }
+      required: [node_ids]
+      properties:
+        id: { type: integer, format: int64, minimum: 0, description: 省略或传 0 时采用路径编号，非零值须与路径一致。 }
+        node_ids: { $ref: '#/components/schemas/NodeAssignments', minItems: 1 }
+      unevaluatedProperties: false
+    Target:
+      type: object
+      allOf:
+        - { $ref: '#/components/schemas/TargetFields' }
+      required: [id, port, path, max_bytes, enabled, node_ids]
+      properties:
+        id: { $ref: '#/components/schemas/ID' }
+        node_ids: { $ref: '#/components/schemas/NodeAssignments' }
+    Plan:
+      type: object
+      required: [node_id, server_time, targets]
+      properties:
+        node_id: { $ref: '#/components/schemas/ID' }
+        server_time: { $ref: '#/components/schemas/UnixTime' }
+        targets:
+          type: array
+          maxItems: 32
+          description: 仅本节点已启用并获授权的任务。每项的 node_ids 为空数组。
+          items:
+            allOf:
+              - { $ref: '#/components/schemas/Target' }
+            properties:
+              node_ids: { maxItems: 0 }
+              enabled: { const: true }
+
+    Heartbeat:
+      type: object
+      additionalProperties: false
+      required: [system, results]
+      properties:
+        system: { $ref: '#/components/schemas/System' }
+        results:
+          type: array
+          maxItems: 96
+          items: { $ref: '#/components/schemas/Result' }
+    Hop:
+      type: object
+      additionalProperties: false
+      required: [ttl]
+      properties:
+        ttl: { type: integer, minimum: 1, maximum: 24 }
+        ip: { type: string, description: 匹配目标地址族的公网 IP，未返回时为空字符串。 }
+        latency_ms: { $ref: '#/components/schemas/OptionalValue', maximum: 120000 }
+    ResultFields:
+      type: object
+      description: |
+        at 须在控制端时间前后 120 秒内。服务端逐项检查分配、排期和上报频率。时序间隔至少为目标采样间隔的 4/5（整秒向下取整）。
+        成功时 reason 为空。下载成功仅填写速率和等于 max_bytes 的字节数，其他协议成功时必须有延迟。仅 ICMP 可填写丢包率，成功时小于 100%，失败时可为 100%。
+        仅 trace 可提供路径，成功时至少一跳，TTL 从 1 连续递增。仅 throughput 可提供速率或非零字节数。缺测不能携带读数或路径。
+      required: [target_id, at, status]
+      properties:
+        target_id: { $ref: '#/components/schemas/ID' }
+        at: { $ref: '#/components/schemas/UnixTime' }
+        status: { type: string, enum: [ok, failed, missing] }
+        reason: { type: string, description: 仅接受与状态对应的安全原因码。 }
+        latency_ms: { $ref: '#/components/schemas/OptionalValue', maximum: 120000 }
+        jitter_ms: { $ref: '#/components/schemas/OptionalValue', maximum: 120000 }
+        loss_pct: { $ref: '#/components/schemas/OptionalPercent' }
+        mbps: { $ref: '#/components/schemas/OptionalValue', maximum: 100000000 }
+        bytes: { type: integer, minimum: 0, maximum: 8388608 }
+        hops:
+          type: array
+          maxItems: 24
+          items: { $ref: '#/components/schemas/Hop' }
+      oneOf:
+        - properties:
+            status: { const: ok }
+            reason: { const: '' }
+          oneOf:
+            - required: [latency_ms]
+              properties:
+                latency_ms: { type: number }
+                mbps: { type: 'null' }
+                bytes: { const: 0 }
+                loss_pct: { exclusiveMaximum: 100 }
+            - required: [mbps, bytes]
+              properties:
+                mbps: { type: number, exclusiveMinimum: 0 }
+                bytes: { minimum: 65536 }
+                latency_ms: { type: 'null' }
+                jitter_ms: { type: 'null' }
+                loss_pct: { type: 'null' }
+        - required: [reason]
+          properties:
+            status: { const: failed }
+            reason: { enum: [dns, timeout, connect, tls, http, redirect, payload, unreachable] }
+            latency_ms: { type: 'null' }
+            jitter_ms: { type: 'null' }
+            loss_pct: { enum: [100, null] }
+            mbps: { type: 'null' }
+        - required: [reason]
+          properties:
+            status: { const: missing }
+            reason: { enum: [not_allowed, unsafe_target, permission, rate_limit, state_error, busy, unsupported] }
+            latency_ms: { type: 'null' }
+            jitter_ms: { type: 'null' }
+            loss_pct: { type: 'null' }
+            mbps: { type: 'null' }
+            bytes: { const: 0 }
+            hops: { maxItems: 0 }
+    Result:
+      allOf:
+        - { $ref: '#/components/schemas/ResultFields' }
+      unevaluatedProperties: false
+    Latest:
+      type: object
+      allOf:
+        - { $ref: '#/components/schemas/ResultFields' }
+      required: [node_id, reason, latency_ms, jitter_ms, loss_pct, mbps, bytes]
+      properties:
+        node_id: { $ref: '#/components/schemas/ID' }
+        hops:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [ip, latency_ms]
+
+    Settings:
+      type: object
+      additionalProperties: false
+      required: [peak_start, peak_end, weights, raw_days, aggregate_days]
+      description: 北京时间高峰可跨午夜，起止不得相同。汇总保留期不得短于原始保留期，已结束事件按汇总保留期清理。
+      properties:
+        peak_start: { $ref: '#/components/schemas/ClockTime' }
+        peak_end: { $ref: '#/components/schemas/ClockTime' }
+        weights: { $ref: '#/components/schemas/Weights' }
+        raw_days: { type: integer, minimum: 1, maximum: 90, default: 30 }
+        aggregate_days: { type: integer, minimum: 1, maximum: 730, default: 365 }
+      example:
+        peak_start: '19:00'
+        peak_end: '23:00'
+        weights: { latency: 25, jitter: 10, loss: 20, availability: 25, throughput: 10, cost: 10 }
+        raw_days: 30
+        aggregate_days: 365
+    ClockTime:
+      type: string
+      pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+    Weights:
+      type: object
+      additionalProperties: false
+      description: 各项可为小数。总和必须大于零，计算时只对有值且权重大于零的项归一化。
+      required: [latency, jitter, loss, availability, throughput, cost]
+      properties:
+        latency: { $ref: '#/components/schemas/Percent' }
+        jitter: { $ref: '#/components/schemas/Percent' }
+        loss: { $ref: '#/components/schemas/Percent' }
+        availability: { $ref: '#/components/schemas/Percent' }
+        throughput: { $ref: '#/components/schemas/Percent' }
+        cost: { $ref: '#/components/schemas/Percent' }
+      not:
+        const: { latency: 0, jitter: 0, loss: 0, availability: 0, throughput: 0, cost: 0 }
+
+    Analysis:
+      type: object
+      required: [demo, archived, from, to, step, target, settings, nodes]
+      properties:
+        demo: { type: boolean, description: true 表示模拟数据，不能用于真实服务商评测。 }
+        archived: { type: boolean, description: 是否包含小时归档数据。此时延迟分位数使用 0.1 ms 分箱近似。 }
+        retained_from: { $ref: '#/components/schemas/UnixTime', description: 保留数据的起点，零值时省略。更早的已清理时段不计入缺测估算。 }
+        from: { $ref: '#/components/schemas/UnixTime' }
+        to: { $ref: '#/components/schemas/UnixTime' }
+        step: { type: integer, minimum: 1, description: 实际汇总步长（秒）。 }
+        target: { $ref: '#/components/schemas/Target' }
+        bandwidth_target: { $ref: '#/components/schemas/Target' }
+        settings: { $ref: '#/components/schemas/Settings' }
+        nodes:
+          type: array
+          minItems: 1
+          maxItems: 16
+          items: { $ref: '#/components/schemas/NodeAnalysis' }
+    NodeAnalysis:
+      type: object
+      required: [node, summary, peak, off_peak, series, monthly_cost, score, components]
+      properties:
+        node: { $ref: '#/components/schemas/Node' }
+        summary: { $ref: '#/components/schemas/Metrics' }
+        peak: { $ref: '#/components/schemas/Metrics' }
+        off_peak: { $ref: '#/components/schemas/Metrics' }
+        series:
+          type: array
+          maxItems: 1500
+          items: { $ref: '#/components/schemas/Point' }
+        monthly_cost: { type: number, minimum: 0, description: 折算为每月人民币元。 }
+        score: { $ref: '#/components/schemas/OptionalPercent', description: 缺少主目标有效尝试或有效权重时为 null。 }
+        components: { $ref: '#/components/schemas/Scores' }
+    Scores:
+      type: object
+      required: [latency, jitter, loss, availability, throughput, cost]
+      description: 各项原始得分为 0–100，无有效值时为 null。
+      properties:
+        latency: { $ref: '#/components/schemas/OptionalPercent' }
+        jitter: { $ref: '#/components/schemas/OptionalPercent' }
+        loss: { $ref: '#/components/schemas/OptionalPercent' }
+        availability: { $ref: '#/components/schemas/OptionalPercent' }
+        throughput: { $ref: '#/components/schemas/OptionalPercent' }
+        cost: { $ref: '#/components/schemas/OptionalPercent' }
+    Metrics:
+      type: object
+      description: 时间指标单位为毫秒，吞吐量为 Mbps。缺少有效测量时使用 null，不能补零。可用率分母只包含成功与失败次数。
+      required: [ok, failed, missing, latency_ms, jitter_ms, loss_pct, availability, p50, p95, p99, avg_mbps, peak_mbps]
+      properties:
+        ok: { type: integer, minimum: 0 }
+        failed: { type: integer, minimum: 0 }
+        missing: { type: integer, minimum: 0, description: 包含根据采样计划估算的缺口。 }
+        latency_ms: { $ref: '#/components/schemas/OptionalValue' }
+        jitter_ms: { $ref: '#/components/schemas/OptionalValue' }
+        loss_pct: { $ref: '#/components/schemas/OptionalPercent' }
+        availability: { $ref: '#/components/schemas/OptionalPercent' }
+        p50: { $ref: '#/components/schemas/OptionalValue' }
+        p95: { $ref: '#/components/schemas/OptionalValue' }
+        p99: { $ref: '#/components/schemas/OptionalValue' }
+        avg_mbps: { $ref: '#/components/schemas/OptionalValue' }
+        peak_mbps: { $ref: '#/components/schemas/OptionalValue' }
+    Point:
+      type: object
+      allOf:
+        - { $ref: '#/components/schemas/Metrics' }
+      required: [at]
+      properties:
+        at: { $ref: '#/components/schemas/UnixTime' }
+
+    Rules:
+      type: array
+      description: 七种规则各一条，停用规则也需提交完整阈值和冷却时间。
+      minItems: 7
+      maxItems: 7
+      items: { $ref: '#/components/schemas/Rule' }
+      allOf:
+        - contains: { properties: { kind: { const: latency } } }
+        - contains: { properties: { kind: { const: loss } } }
+        - contains: { properties: { kind: { const: offline } } }
+        - contains: { properties: { kind: { const: cpu } } }
+        - contains: { properties: { kind: { const: memory } } }
+        - contains: { properties: { kind: { const: disk } } }
+        - contains: { properties: { kind: { const: expiry } } }
+    Rule:
+      type: object
+      additionalProperties: false
+      required: [kind, enabled, threshold, cooldown_sec]
+      properties:
+        kind: { type: string, enum: [latency, loss, offline, cpu, memory, disk, expiry] }
+        enabled: { type: boolean }
+        threshold:
+          type: number
+          description: 延迟用毫秒，离线用整秒，到期用剩余自然日，其他指标为百分数。到期小于等于阈值时触发，其余达到或超过阈值时触发。
+        cooldown_sec: { type: integer, minimum: 0, maximum: 604800, description: 独立告警之间的冷却秒数。0 取消冷却，持续异常仍去重，恢复通知不受影响。 }
+      oneOf:
+        - properties:
+            kind: { const: latency }
+            threshold: { exclusiveMinimum: 0, maximum: 60000 }
+        - properties:
+            kind: { enum: [loss, cpu, memory, disk] }
+            threshold: { exclusiveMinimum: 0, maximum: 100 }
+        - properties:
+            kind: { const: offline }
+            threshold: { type: integer, minimum: 60, maximum: 86400 }
+        - properties:
+            kind: { const: expiry }
+            threshold: { type: integer, minimum: 0, maximum: 365 }
+    Event:
+      type: object
+      required: [id, node_id, target_id, kind, message, started_at, resolved_at]
+      properties:
+        id: { $ref: '#/components/schemas/ID' }
+        node_id: { $ref: '#/components/schemas/ID' }
+        target_id: { type: integer, format: int64, minimum: 0, description: 0 为节点级事件。 }
+        kind:
+          type: string
+          enum: [latency, loss, offline, cpu, memory, disk, expiry, failure]
+          description: failure 仅记录目标测试失败，不发送通知。
+        message: { type: string, description: 保留触发时的读数，停用时会追加“监控已停用，未确认恢复”。 }
+        started_at: { $ref: '#/components/schemas/UnixTime' }
+        resolved_at: { $ref: '#/components/schemas/UnixTime', description: 0 表示进行中。正值可能是恢复时间，也可能是监控停用后的归档时间。 }
+    Channels:
+      type: object
+      additionalProperties: false
+      required: [webhook, telegram]
+      properties:
+        webhook: { type: boolean }
+        telegram: { type: boolean }
+    ChannelInput:
+      type: object
+      additionalProperties: false
+      description: 首次启用 Telegram 必须同时提交令牌和会话 ID，关闭时二者均传空字符串。未提交的字段保留原值。
+      properties:
+        webhook_url:
+          type: string
+          writeOnly: true
+          maxLength: 2048
+          pattern: '^(https://.+)?$'
+          description: 已授权公网 HTTPS URL，最多 2048 字节，端口 443 或 8443，不含用户信息和片段。空字符串关闭。
+        telegram_token:
+          type: string
+          writeOnly: true
+          pattern: '^([1-9][0-9]{4,19}:[A-Za-z0-9_-]{20,128})?$'
+        telegram_chat_id:
+          type: string
+          writeOnly: true
+          pattern: '^(-?[1-9][0-9]{0,18}|@[A-Za-z][A-Za-z0-9_]{4,31})?$'
