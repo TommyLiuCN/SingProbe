@@ -2,7 +2,6 @@ import { Component, useCallback, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowRight, Eye, EyeOff, LockKeyhole } from 'lucide-react'
-import '@fontsource-variable/inter/latin.css'
 import './styles/base.css'
 import './styles/layout.css'
 import './styles/charts.css'
@@ -86,5 +85,10 @@ class RenderBoundary extends Component<{ children: ReactNode }, { failed: boolea
       : this.props.children
   }
 }
+
+// Restore the chosen palette before the session request and login screen.
+try {
+  document.documentElement.dataset.theme = localStorage.getItem('singprobe.theme') === 'dark' ? 'dark' : 'light'
+} catch { /* The stylesheet defaults to light when storage is unavailable. */ }
 
 createRoot(document.getElementById('root')!).render(<RenderBoundary><App /></RenderBoundary>)

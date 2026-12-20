@@ -30,11 +30,6 @@ const navigation: { name: string; path: string; icon: LucideIcon; section?: stri
   { path: '/settings', name: '系统设置', icon: Settings2, section: '管理' },
 ]
 
-function getTheme() {
-  try { return localStorage.getItem('singprobe.theme') === 'dark' }
-  catch { return false }
-}
-
 function Clock() {
   const [time, setTime] = useState(now)
   useEffect(() => {
@@ -77,12 +72,12 @@ function Navigation({ current, count, connected, session, close, logout }: {
         ))}
       </nav>
       <footer>
-        <div className="connection" title={connected ? 'WebSocket 已连接' : 'WebSocket 正在重连，定时刷新中'}>
+        <div className={'connection' + (connected ? ' online' : '')} title={connected ? 'WebSocket 已连接' : 'WebSocket 正在重连，定时刷新中'}>
           {connected ? <Radio size={19} /> : <WifiOff size={19} />}
           <span>{connected ? '实时连接正常' : '正在重连'}</span>
         </div>
         <div className="sidebar-version">
-          <span>SingProbe v{session.version}</span>
+          <span>SingProbe v{session.version}{close && session.demo && ' · 模拟数据'}</span>
           {!session.demo && <IconButton label="退出登录" icon={LogOut} onClick={logout} />}
         </div>
       </footer>
@@ -106,7 +101,7 @@ function Page({ path, node, params }: { path: string; node?: VPS; params: URLSea
 
 export function Console({ session, renew }: { session: Session; renew: () => void }) {
   const [hash, setHash] = useState(location.hash)
-  const [dark, setDark] = useState(getTheme)
+  const [dark, setDark] = useState(() => document.documentElement.dataset.theme === 'dark')
   const [compact, setCompact] = useState(false)
   const [revision, setRevision] = useState(0)
   const [connected, setConnected] = useState(false)
