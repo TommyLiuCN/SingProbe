@@ -1,0 +1,92 @@
+/* The available width also changes when the navigation rail collapses. */
+.workspace > main { container: workspace / inline-size; }
+
+@container workspace (max-width: 1040px) {
+  .overview-bottom { grid-template-columns: minmax(0, 1fr); }
+  .summary { padding: 15px; }
+  .stat strong { font-size: 25px; }
+  .resources { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .metric-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@container workspace (max-width: 820px) {
+  .summaries { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .summary { gap: 6px; }
+  .resources { grid-template-columns: minmax(0, 1fr); }
+  .chart-tools { width: 100%; }
+  .chart-tools .segments { order: 1; width: 100%; }
+  .chart-tools .target-select { flex: 1; max-width: 100%; }
+  .actions { justify-content: flex-start; }
+
+  /* Record lists become labelled cards. Comparison matrices retain their columns. */
+  table.responsive { display: block; }
+  .responsive thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .responsive tbody { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 12px; }
+  .responsive tr { display: block; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+  .responsive tr:hover { background: var(--surface); }
+  .responsive td {
+    display: block;
+    position: relative;
+    min-width: 0;
+    padding: 5px 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .responsive td:first-child { font-weight: 600; padding: 0 0 10px; margin-bottom: 5px; border-bottom: 1px solid var(--line); }
+  .responsive td:not(:first-child) { text-align: right; }
+  .responsive td[data-label] { padding-left: 7.5em; }
+  .responsive td[data-label]::before { content: attr(data-label); position: absolute; left: 0; color: var(--muted); }
+  .responsive td input[type="number"] { width: min(6.5rem, 70%); }
+  .responsive td .node-label { max-width: none; min-width: 0; }
+  .responsive td .node-name { max-width: 100%; }
+  .matrix :is(td, th) { padding: 11px 10px; }
+  .matrix th:first-child { white-space: normal; min-width: 7em; }
+}
+
+@container workspace (max-width: 570px) {
+  .summaries { gap: 10px; }
+  .summary { padding: 13px; }
+  .summary > div:first-child { font-size: 13px; gap: 7px; }
+  .summary > div:first-child span { width: 27px; height: 27px; }
+  .stat { min-height: 38px; gap: 4px; }
+  .stat strong { font-size: clamp(19px, 5.8cqi, 24px); }
+  .stat span { font-size: 12px; margin-top: 4px; }
+  .ring { width: 34px; height: 34px; }
+  .plot { height: 230px; }
+  .legend { gap: 2px 14px; font-size: 12px; }
+  .legend button { min-height: 34px; }
+  .chart-tools .segments button { min-height: 34px; padding-inline: 8px; }
+  .chart-tools .segments:has(> button:nth-child(5)) {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .chart-tools .segments:has(> button:nth-child(5)) button { padding-inline: 2px; }
+  .chart-tools .select { width: 100%; max-width: none; flex: auto; }
+  .filters, .toolbar { width: 100%; }
+  .filters > :is(.search, .select, .btn) { flex: 1 1 128px; }
+  .filters > :is(.target-select, .search) { flex-basis: 100%; max-width: 100%; }
+  .actions { gap: 8px; }
+  .actions .btn { padding-inline: 10px; }
+  .metric-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .details { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .recent-events li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 10px; align-items: start; }
+  .recent-events li > :last-child { grid-column: 2; justify-self: start; }
+  .recent-events li time { white-space: normal; }
+  .tabs { gap: 16px; }
+}
+
+@container workspace (max-width: 410px) {
+  .summary { padding: 12px; }
+  .stat { display: grid; grid-template-columns: auto 1fr; align-content: center; }
+  .stat strong { overflow-wrap: anywhere; }
+  .stat .spark { grid-column: 1 / -1; width: 100%; max-width: none; height: 30px; }
+  .stat:has(.ring) { grid-template-columns: auto 1fr auto; }
+  .stat .ring { width: 40px; height: 40px; }
+  .chart-tools .target-select, .filters > .select:not(.range-select) { max-width: 100%; flex-basis: 100%; }
+  .filters .range-select { max-width: 100%; }
+}
+
+@media (max-width: 560px) {
+  .dialog-actions .btn { flex: 1; }
+  .form input:not([type="checkbox"]), .select select, .search input[type] { font-size: 16px; }
+}

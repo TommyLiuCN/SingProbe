@@ -101,7 +101,7 @@ export function Overview() {
             <More to="/nodes">全部节点</More>
           </header>
           <div className="table-wrap">
-            <table aria-label="节点网络状态">
+            <table className="responsive" aria-label="节点网络状态">
               <thead><tr>
                 <th>节点名称</th><th>状态</th>
                 {columns.map(key => <th key={key}>{metrics[key].label}</th>)}
@@ -112,9 +112,9 @@ export function Overview() {
                   return (
                     <tr key={node.id}>
                       <td><NodeName node={node} byline={node.line || node.provider} /></td>
-                      <td><NodeStatus node={node} /></td>
+                      <td data-label="状态"><NodeStatus node={node} /></td>
                       {columns.map(key => (
-                        <td key={key} title={target.node_ids.includes(node.id) ? undefined : '未关联此目标'}>
+                        <td key={key} data-label={metrics[key].label} title={target.node_ids.includes(node.id) ? undefined : '未关联此目标'}>
                           {metricText(key, r?.summary[key])}
                         </td>
                       ))}
