@@ -40,6 +40,7 @@ test('概览接收实时刷新，三条模拟线路均可访问，详情展示�
   await page.getByText(nodes[0].name, { exact: true }).first().click()
   await heading(page, nodes[0].name)
   await expect(page).toHaveURL(`${demo.url}/#/nodes/${nodes[0].id}`)
+  await expect(page.getByText('模拟节点，无探针密钥', { exact: true })).toBeVisible()
   await expect(page.getByText(nodes[0].system.cpu, { exact: false }).first()).toBeVisible()
   await expect(page.getByText(nodes[0].system.os, { exact: false }).first()).toBeVisible()
   await page.getByRole('button', { name: '查看路径' }).first().click()

@@ -9,7 +9,7 @@ import { useConsole } from '../state.tsx'
 import { RecentEvents } from './Overview.tsx'
 
 export default function Detail({ node }: { node: VPS }) {
-  const { events } = useConsole()
+  const { events, session } = useConsole()
   const state = useAnalysis({ nodeId: node.id, includeBandwidth: true })
   const info = node.system
   const hardware = [
@@ -41,7 +41,9 @@ export default function Detail({ node }: { node: VPS }) {
         <section className="panel">
           <header className="panel-header">
             <h2>节点信息</h2>
-            <span className="muted">密钥{node.revoked ? '已吊销' : '有效'}</span>
+            <span className="muted">
+              {session.demo ? '模拟节点，无探针密钥' : node.revoked ? '密钥已吊销' : '密钥有效'}
+            </span>
           </header>
           <dl className="details">
             {fields.map(([key, value]) => (
