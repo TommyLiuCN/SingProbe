@@ -16,18 +16,36 @@ async function analysisAfter(
   return response.json()
 }
 
-async function exportReport(page: Page, kind: 'json' | 'html' | 'csv') {
+async function exportReport(page: Page, kind: 'json' | 'html' | 'csv', report: Analysis) {
   await page.getByRole('button', { name: '导出', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: '导出评测数据' })
   await expect(dialog).toContainText('模拟数据')
   const incoming = page.waitForEvent('download')
+  const exported = page.waitForResponse(response => {
+    const url = new URL(response.url())
+    return url.pathname === '/api/v1/export' && url.searchParams.get('format') === kind
+  })
   await dialog.getByRole('button', { name: new RegExp(kind, 'i') }).click()
-  const download = await incoming
-  expect(download.suggestedFilename()).toContain('-demo-')
-  expect(download.suggestedFilename().endsWith('.' + kind)).toBe(true)
-  const body = await readFile(await download.path(), 'utf8')
-  await download.delete()
-  return body
+  const [download, response] = await Promise.all([incoming, exported])
+  try {
+    const media = { json: 'application/json', csv: 'text/csv', html: 'text/html' }
+    expect(response.status()).toBe(200)
+    expect(response.headers()['content-type']).toBe(media[kind] + '; charset=utf-8')
+    expect(response.headers()['content-disposition']).toBe(
+      `attachment; filename="singprobe-demo-${report.from}-${report.to}.${kind}"`)
+    const day = new Date((report.to + 8 * 3600) * 1000).toISOString().slice(0, 10)
+    expect(download.suggestedFilename()).toBe(`SingProbe-demo-${day}.${kind}`)
+    const body = await readFile(await download.path())
+    // Chromium can strip the UTF-8 BOM from the DevTools response body.
+    // The actual CSV download must retain it.
+    const raw = await response.body()
+    const expected = kind === 'csv' && raw.toString('utf8', 0, 3) !== '\ufeff'
+      ? Buffer.concat([Buffer.from('\ufeff'), raw]) : raw
+    expect(body.equals(expected), `${kind} 下载文件与接口响应逐字节一致`).toBe(true)
+    return body.toString('utf8')
+  } finally {
+    await download.delete()
+  }
 }
 
 test('切换图例、抖动指标与 IPv6 服务时重新取得独立序列', async ({ page, demo }) => {
@@ -95,18 +113,33 @@ test('历史预设、北京时间自定义窗口、热力图和三种真实下�
     expect(row.summary.ok).toBe(row.peak.ok + row.off_peak.ok)
   }
 
-  const json: Analysis = JSON.parse(await exportReport(page, 'json'))
-  expect(json).toMatchObject({ demo: true, from, to, target: { id: report.target.id } })
-  expect(json.nodes.map(n => n.summary)).toEqual(report.nodes.map(n => n.summary))
-  const csv = await exportReport(page, 'csv')
-  expect(csv).toContain('latency_ms')
-  expect(csv).toContain('模拟数据')
-  expect(csv).toContain(`summary,${from},${to},`)
-  const html = await exportReport(page, 'html')
+  // Heartbeats can refresh node status and system metrics between requests.
+  const snapshot = ({ nodes, ...query }: Analysis) => ({
+    ...query, nodes: nodes.map(({ node, ...data }) => ({ id: node.id, name: node.name, ...data })),
+  })
+  const json: Analysis = JSON.parse(await exportReport(page, 'json', report))
+  expect(snapshot(json)).toEqual(snapshot(report))
+  const csv = await exportReport(page, 'csv', report)
+  expect(csv.startsWith('\ufeffsource,')).toBe(true)
+  const rows = csv.trimEnd().split('\r\n').slice(1)
+  expect(rows).toHaveLength(report.nodes.reduce((n, row) => n + 3 + row.series.length, 0))
+  expect(rows.every(row => row.startsWith('模拟数据,'))).toBe(true)
+  for (const period of ['summary', 'peak', 'off_peak']) {
+    expect(rows.filter(row => row.includes(`,${period},${from},${to},`))).toHaveLength(report.nodes.length)
+  }
+  const html = await exportReport(page, 'html', report)
   expect(html).toContain('模拟数据')
   expect(html).toContain('网络质量评测报告')
-  expect(html).toContain(start.replace('T', ' '))
+  expect(html).toContain(`${start.replace('T', ' ')}:00 至 ${end.replace('T', ' ')}:00`)
   expect(html).not.toMatch(/<script\b|<iframe\b/i)
+  const comparison = await page.evaluate(source => {
+    const doc = new DOMParser().parseFromString(source, 'text/html')
+    return Array.from(doc.querySelectorAll('table')[0].tBodies[0].rows, row =>
+      [row.cells[0].textContent, row.cells[1].textContent, row.cells[row.cells.length - 1].textContent])
+  }, html)
+  expect(comparison).toEqual(report.nodes.map(({ node, score, summary }) => [
+    node.name, score?.toFixed(2) ?? '—', `${summary.ok} / ${summary.failed} / ${summary.missing}`,
+  ]))
 })
 
 async function verifyScores(page: Page, report: Analysis) {

@@ -2,9 +2,12 @@ package api
 
 import (
 	"crypto/rand"
+	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -136,20 +139,50 @@ func TestNodeAndAgentAPI(t *testing.T) {
 	c.call(t, "POST", nodePath+"/revoke", "{}", 204)
 	heartbeat(rotated.Token, empty, 401)
 
-	query := fmt.Sprintf("?target_id=%d&node_ids=%d&from=%d", target.ID, created.Node.ID, time.Now().Unix()-3600)
+	to := time.Now().Unix()
+	query := fmt.Sprintf("?target_id=%d&node_ids=%d&from=%d&to=%d", target.ID, created.Node.ID, to-3600, to)
 	report := decode[analysis.Analysis](t, c.call(t, "GET", "/analysis"+query, "", 200))
 	if report.Target.ID != target.ID || len(report.Nodes) != 1 || report.Nodes[0].Summary.Availability != nil {
 		t.Fatal("empty analysis must preserve target scope and null availability")
 	}
-	for _, ext := range []string{"csv", "json", "html"} {
-		rr := c.call(t, "GET", "/export"+query+"&format="+ext, "", 200)
-		if !strings.HasSuffix(rr.Header().Get("Content-Disposition"), "."+ext+`"`) || rr.Body.Len() == 0 {
-			t.Fatalf("missing %s attachment", ext)
-		}
-	}
+	checkEmptyExports(t, c, query, report)
 	c.call(t, "DELETE", targetPath, "", 204)
 	c.call(t, "DELETE", nodePath, "", 204)
 	c.call(t, "DELETE", nodePath, "", 404)
+}
+
+func checkEmptyExports(t *testing.T, c *testClient, query string, report analysis.Analysis) {
+	t.Helper()
+	for ext, media := range map[string]string{"csv": "text/csv", "json": "application/json", "html": "text/html"} {
+		rr := c.call(t, "GET", "/export"+query+"&format="+ext, "", 200)
+		want := fmt.Sprintf(`attachment; filename="singprobe-%d-%d.%s"`, report.From, report.To, ext)
+		if rr.Header().Get("Content-Disposition") != want || rr.Header().Get("Content-Type") != media+"; charset=utf-8" {
+			t.Fatalf("unexpected %s attachment headers: %v", ext, rr.Header())
+		}
+		switch ext {
+		case "json":
+			got := decode[analysis.Analysis](t, rr)
+			if got.Demo || !reflect.DeepEqual(got, report) {
+				t.Fatal("empty JSON export differs from analysis")
+			}
+		case "csv":
+			rows, err := csv.NewReader(strings.NewReader(strings.TrimPrefix(rr.Body.String(), "\ufeff"))).ReadAll()
+			if err != nil || len(rows) != 4+len(report.Nodes[0].Series) {
+				t.Fatalf("unexpected CSV rows: %d, error: %v", len(rows), err)
+			}
+			for column, want := range map[string]string{"source": "探针观测", "ok": "0", "failed": "0", "latency_ms": "", "availability_pct": "", "score": ""} {
+				idx := slices.Index(rows[0], column)
+				if idx < 0 || rows[1][idx] != want {
+					t.Errorf("empty CSV summary: expected %s=%q", column, want)
+				}
+			}
+		case "html":
+			html := rr.Body.String()
+			if !strings.Contains(html, "探针观测") || strings.Contains(html, "模拟数据") || !strings.Contains(html, "暂无平均延迟样本") {
+				t.Fatal("HTML missing source or empty trend label")
+			}
+		}
+	}
 }
 
 func TestInvalidResourceQueries(t *testing.T) {
