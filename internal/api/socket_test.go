@@ -18,11 +18,11 @@ func TestWebSocket(t *testing.T) {
 	httpServer := httptest.NewServer(c.server)
 	t.Cleanup(httpServer.Close)
 	addr := "ws" + strings.TrimPrefix(httpServer.URL, "http") + apiRoot + "/ws"
-	dial := func(origin string, status int) *websocket.Conn {
+	dial := func(status int, origins ...string) *websocket.Conn {
 		t.Helper()
 		h := http.Header{}
-		if origin != "" {
-			h.Set("Origin", origin)
+		for _, origin := range origins {
+			h.Add("Origin", origin)
 		}
 		if c.cookie != nil {
 			h.Set("Cookie", c.cookie.Name+"="+c.cookie.Value)
@@ -53,11 +53,12 @@ func TestWebSocket(t *testing.T) {
 		}
 	}
 
-	dial(httpServer.URL, 401)
+	dial(401, httpServer.URL)
 	c.login(t)
-	dial("", 403)
-	dial("https://other.example", 403)
-	conn := dial(httpServer.URL, 101)
+	dial(403)
+	dial(403, "https://other.example")
+	dial(403, httpServer.URL, "https://other.example")
+	conn := dial(101, httpServer.URL)
 	settings := c.call(t, "GET", "/settings", "", 200)
 	c.call(t, "PUT", "/settings", settings.Body.String(), 200)
 	if err := conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
@@ -73,7 +74,7 @@ func TestWebSocket(t *testing.T) {
 	}
 
 	// The browser socket is receive-only. Sending a data frame closes just that socket.
-	writer := dial(httpServer.URL, 101)
+	writer := dial(101, httpServer.URL)
 	if err := writer.WriteMessage(websocket.TextMessage, []byte(`{"type":"refresh"}`)); err != nil {
 		t.Fatal(err)
 	}
@@ -81,11 +82,11 @@ func TestWebSocket(t *testing.T) {
 	c.call(t, "POST", "/logout", "{}", 204)
 	c.server.Refresh()
 	expectClosed(conn)
-	dial(httpServer.URL, 401)
+	dial(401, httpServer.URL)
 
 	c.login(t)
-	conn = dial(httpServer.URL, 101)
+	conn = dial(101, httpServer.URL)
 	c.server.Close()
 	expectClosed(conn)
-	dial(httpServer.URL, 503)
+	dial(503, httpServer.URL)
 }

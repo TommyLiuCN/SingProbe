@@ -5,6 +5,7 @@
 *.db
 *.db-shm
 *.db-wal
+*.db-journal
 .env
 .env.*
 !.env.example
@@ -20,4 +21,6 @@ coverage.out
 # Local credentials and agent traffic state
 *.db.key
 *.sqlite.key
+*.token
 singprobe-agent-state.json
+singprobe-agent-state.json.lock

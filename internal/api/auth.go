@@ -48,10 +48,19 @@ func newAuth(password, origin string, demo bool) (*auth, error) {
 		sessions: make(map[[32]byte]time.Time), attempts: make(map[string]counter)}, nil
 }
 
+// These fields have one value. Never pick the first of conflicting headers.
+func singleHeader(h http.Header, name string) string {
+	values := h.Values(name)
+	if len(values) != 1 {
+		return ""
+	}
+	return values[0]
+}
+
 // Do not trust X-Forwarded-* from arbitrary clients. Behind TLS termination set
 // SP_PUBLIC_ORIGIN to the actual external origin.
 func (a *auth) sameOrigin(r *http.Request) bool {
-	o := r.Header.Get("Origin")
+	o := singleHeader(r.Header, "Origin")
 	if o == "" {
 		return false
 	}
@@ -63,6 +72,18 @@ func (a *auth) sameOrigin(r *http.Request) bool {
 		scheme = "https"
 	}
 	return strings.EqualFold(o, scheme+"://"+r.Host)
+}
+
+func (a *auth) allowsWrite(r *http.Request) bool {
+	// A non-browser client may omit Origin. An explicit value must match.
+	if len(r.Header.Values("Origin")) != 0 && !a.sameOrigin(r) {
+		return false
+	}
+	sites := r.Header.Values("Sec-Fetch-Site")
+	if len(sites) == 0 {
+		return true
+	}
+	return len(sites) == 1 && !strings.Contains(sites[0], ",") && !strings.EqualFold(sites[0], "cross-site")
 }
 
 func (a *auth) authenticated(r *http.Request) bool {

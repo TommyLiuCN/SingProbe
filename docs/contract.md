@@ -2,7 +2,9 @@
 
 路径相对于仓库根目录。模块名见 go.mod，字段以 internal/model/model.go 为准。JSON snake_case，时间戳 Unix 秒，时区 Asia/Shanghai，金额人民币。ID 为正整数，区间 [from,to)。列表空值用 []。前端 hash 路由。
 
-完整的请求、响应、鉴权方式和限制见 [OpenAPI 3.1 接口定义](openapi.yaml)。除根路径 `/healthz` 外，以下接口均以 `/api/v1` 为前缀。除文件导出和 WebSocket 握手外，返回直接 JSON 数据，错误为 `{"error":"简短中文说明"}`，无响应体的成功写入返回 204。管理端使用 HttpOnly 会话 Cookie，浏览器写操作须同源。写请求使用 `application/json`，空体 DELETE 可省略 Content-Type。
+完整的请求、响应、鉴权方式和限制见 [OpenAPI 3.1 接口定义](openapi.yaml)。除根路径 `/healthz` 外，以下接口均以 `/api/v1` 为前缀。除文件导出和 WebSocket 握手外，返回直接 JSON 数据，错误为 `{"error":"简短中文说明"}`，无响应体的成功写入返回 204。管理端使用 HttpOnly 会话 Cookie。
+
+浏览器写请求和 WebSocket 握手须带一个同源 `Origin`，非浏览器写请求可省略。空值或重复的 `Origin` 返回 403。写请求拒绝跨站或多值的 `Sec-Fetch-Site`（403），要求单个 `Content-Type: application/json`（否则 415），空体 DELETE 可省略。探针心跳只接受一个 `Authorization` 请求头（否则 401）。
 
 - GET /session → {authenticated:boolean,demo:boolean,version:string}。POST /login {password}，POST /logout {}。演示自动认证，只读节点、任务、密钥和通知，允许更改分析设置、告警规则（本地模拟）。GET /ws 同源 WebSocket 发送 {"type":"refresh","at":秒}。
 - GET /nodes → Node[]。POST /nodes {name,provider,region,config,price,billing_months,line,expires} → {node:Node,token:string}。PUT /nodes/{id} 同输入 → Node。DELETE /nodes/{id} 级联删除，POST /nodes/{id}/rotate {} → {token:string}，POST /nodes/{id}/revoke {}。

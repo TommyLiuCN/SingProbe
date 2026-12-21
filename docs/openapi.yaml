@@ -5,7 +5,7 @@ info:
   description: |
     对应 v0.1.0 开发分支。所有路径从控制端根目录开始。时间戳为 Unix 秒，时间窗口为左闭右开，展示及高峰划分使用北京时间 UTC+8。金额以人民币元计。
     管理员使用登录响应设置的 HttpOnly 会话 Cookie，探针只能调用心跳接口。演示实例自动认证管理员，仅允许修改模拟设置与告警规则，禁止真实上报及通知配置。
-    写请求发送 application/json，空体 DELETE 可省略 Content-Type。浏览器写请求须同源，禁止 Sec-Fetch-Site 为 cross-site。非浏览器客户端可省略 Origin。WebSocket 必须发送同源 Origin。
+    写请求使用单个 Content-Type 发送 application/json，重复时返回 415，空体 DELETE 可省略。浏览器写请求和 WebSocket 必须发送单个同源 Origin，非浏览器写请求可省略。空值或重复的 Origin、写请求中 cross-site 或多值的 Sec-Fetch-Site 均返回 403。
     所有查询字符串最长 4096 字节，超出返回 414。普通写入上限 32 KiB，心跳 256 KiB。明确超限返回 413，流式 JSON 解码失败返回 400。解码时拒绝顶层 null、未知字段和多余 JSON 值。
     除文件下载和 WebSocket 协议握手外，响应为 JSON 或空的 204。未列明的 HTTP 错误使用 Error 对象。不要将密码、Cookie、探针密钥或通知配置写入日志。
 servers:
@@ -526,7 +526,7 @@ components:
       type: http
       scheme: bearer
       bearerFormat: SingProbe
-      description: 仅用于心跳。使用节点创建或轮换时返回的 sp_ 前缀密钥。
+      description: 仅用于心跳。使用节点创建或轮换时返回的 sp_ 前缀密钥，只接受一个 Authorization 请求头，重复时返回 401。
 
   parameters:
     ID:

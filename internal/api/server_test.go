@@ -197,7 +197,10 @@ func TestOriginAndJSON(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := c.request("PUT", apiRoot+"/settings", tc.body)
-			req.Header.Set("Origin", tc.origin)
+			req.Header.Del("Origin")
+			if tc.origin != "" {
+				req.Header.Set("Origin", tc.origin)
+			}
 			req.Header.Set("Sec-Fetch-Site", tc.site)
 			req.Header.Set("Content-Type", tc.contentType)
 			req.Header.Set("X-Forwarded-Host", "other.example")
@@ -209,6 +212,32 @@ func TestOriginAndJSON(t *testing.T) {
 	c.do(t, req, 200)
 	c.call(t, "GET", "/events?x="+strings.Repeat("a", 4096), "", 414)
 	c.call(t, "GET", "/unknown", "", 404)
+}
+
+func TestWriteHeaders(t *testing.T) {
+	const origin = "https://panel.example"
+	c := setup(t, Config{Origin: origin})
+	c.login(t)
+	settings := c.call(t, "GET", "/settings", "", 200).Body.String()
+	for _, tc := range []struct {
+		header string
+		values []string
+		status int
+	}{
+		{"Origin", []string{""}, 403},
+		{"Origin", []string{origin, "https://other.example"}, 403},
+		{"Sec-Fetch-Site", []string{"same-origin", "cross-site"}, 403},
+		{"Sec-Fetch-Site", []string{"same-origin, cross-site"}, 403},
+		{"Content-Type", []string{"application/json", "text/plain"}, 415},
+		{"Sec-Fetch-Site", []string{"same-origin"}, 200},
+	} {
+		t.Run(tc.header, func(t *testing.T) {
+			req := c.request("PUT", apiRoot+"/settings", settings)
+			req.Header.Set("Origin", origin)
+			req.Header[tc.header] = tc.values
+			c.do(t, req, tc.status)
+		})
+	}
 }
 
 func TestLoginLimit(t *testing.T) {

@@ -122,6 +122,12 @@ func TestNodeAndAgentAPI(t *testing.T) {
 	}
 	const empty = `{"system":{},"results":[]}`
 	c.call(t, "POST", "/agent/heartbeat", empty, 401) // Admin cookies are not agent credentials.
+	duplicate := c.request("POST", apiRoot+"/agent/heartbeat", empty)
+	duplicate.Header.Add("Authorization", "Bearer "+created.Token)
+	duplicate.Header.Add("Authorization", "Bearer "+created.Token)
+	if strings.Contains(c.do(t, duplicate, 401).Body.String(), created.Token) {
+		t.Fatal("heartbeat error disclosed a credential")
+	}
 	heartbeat(created.Token, `{"results":[]}`, 400)
 	heartbeat(created.Token, `{"system":{},"results":null}`, 400)
 	heartbeat(created.Token, strings.Repeat(" ", (256<<10)+1), 413)

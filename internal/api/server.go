@@ -143,14 +143,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method != "GET" && r.Method != "HEAD" && strings.HasPrefix(r.URL.Path, "/api/") {
-		// Origin-less JSON is permitted for API clients. Cross-origin browser writes
-		// require a preflight, which we do not allow.
-		if (r.Header.Get("Origin") != "" && !s.auth.sameOrigin(r)) || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+		if !s.auth.allowsWrite(r) {
 			failure(w, 403, "禁止跨站操作")
 			return
 		}
 		if r.Method != "DELETE" || r.ContentLength != 0 {
-			typ, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+			typ, _, err := mime.ParseMediaType(singleHeader(r.Header, "Content-Type"))
 			if err != nil || typ != "application/json" {
 				failure(w, 415, "请求需要 application/json")
 				return
@@ -251,7 +249,7 @@ func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request) {
 		failure(w, 403, "演示模式不接受真实探针")
 		return
 	}
-	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	token, ok := strings.CutPrefix(singleHeader(r.Header, "Authorization"), "Bearer ")
 	if !ok || len(token) != 46 || !strings.HasPrefix(token, "sp_") {
 		failure(w, 401, "无效的探针密钥")
 		return
