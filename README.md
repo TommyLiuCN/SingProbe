@@ -6,7 +6,18 @@
 
 ## 在 Linux 上构建带控制台的控制端
 
-需要 Go 1.26、C 编译器、可用的 CGO 环境，以及 Node.js 22.18 以上和 npm。从仓库根目录执行以下命令。修改前端后须重新构建 `web/dist` 和控制端。
+需要 Go 1.26、C 编译器、可用的 CGO 环境，以及 Node.js 22.18 以上和 npm。安装 GNU Make 后，在仓库根目录执行 `make` 即可构建控制端和探针。首次构建前端或依赖清单、锁文件更新后，Make 会自动执行 `npm ci`。
+
+| 命令 | 用途 |
+| --- | --- |
+| `make controller` | 构建前端、验证嵌入资源并生成 `bin/singprobe` |
+| `make agent` | 单独构建 `bin/singprobe-agent`，无需 Node.js 或 CGO |
+| `make test` | 运行 Go 和前端单测，也可分别用 `make test-go`、`make test-web` |
+| `make test-go PKGS=./internal/api TEST_FLAGS='-run TestWebSocket'` | 指定 Go 包及测试。测试包选项也适用于 `make race` 和 `make vet` |
+| `make e2e` | 重新构建两个程序并运行 [Playwright 验收](e2e/README.md)，可加 `E2E_ARGS=--list` 仅列出用例 |
+| `make clean` | 只清除上述两个程序和 `web/dist`，保留数据和依赖 |
+
+也可在仓库根目录手动执行以下命令。修改前端后须重新构建 `web/dist` 和控制端。
 
 ```sh
 mkdir -p bin
