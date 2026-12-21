@@ -21,6 +21,8 @@
 | `make e2e` | 重新构建两个程序并运行 [Playwright 验收](e2e/README.md)，可加 `E2E_ARGS=--list` 仅列出用例 |
 | `make clean` | 只清除上述两个程序和 `web/dist`，保留数据和依赖 |
 
+[GitHub Actions](.github/workflows/ci.yml) 在向 `work` 或 `main` 推送以及提交或更新拉取请求时运行。Ubuntu 上依次执行 `make vet`、`make test`、`make race`，再安装 Playwright 配套的 Chromium，执行 `make e2e` 构建两个程序并做回环验收。工作流不发布产物或部署服务。
+
 也可在仓库根目录手动执行以下命令。修改前端后须重新构建 `web/dist` 和控制端。
 
 ```sh
