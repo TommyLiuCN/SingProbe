@@ -1,12 +1,24 @@
 # SingProbe
 
-自托管的分布式 VPS 网络质量监测与评测平台，目标版本为 v0.1.0。
+SingProbe 是轻量、自托管的分布式 VPS 网络质量监测与评测平台。一个 Go 控制端提供 React 控制台、API 和 SQLite 存储，每台 VPS 上的独立 Linux 探针主动连接控制端，无需为探针开放入站端口。
 
-**开发中。** 控制端可将 React 控制台与 Go API 打包为单个可执行文件。可使用 [Docker Compose](docs/docker.md) 启动隔离演示、生产控制端或独立探针，也可在 Linux 上用 [systemd](docs/systemd.md) 分别管理控制端和探针。详见[开发进度](docs/progress.md)和[交接清单](docs/handoff.md)。
+**v0.1.0 开发中。** 已在本机验证演示、节点接入和历史查询，真实 VPS 与生产部署尚未验收。当前进度见[开发记录](docs/progress.md)。
+
+- 查看延迟、丢包、可用率、网络路径和受限下载吞吐量。探针只对明确授权的目标发起测量。
+- 按同一目标和时间窗口比较节点，查看高峰表现与评分。缺测单独展示，不计为失败。
+- 配置事件、恢复通知与历史保留策略，导出 CSV、JSON 或 HTML 报告。
 
 ## 用 Docker Compose 查看演示
 
 在仓库根目录运行 `docker compose up -d --build demo`，服务健康后访问 [本机演示](http://127.0.0.1:9001/)。该实例只显示模拟数据，无需管理员密码。用 `docker compose stop demo` 停止演示。
+
+演示首次启动会为三个节点生成 30 天[模拟记录](docs/demo.md)，不会执行实际网络测量。只想试用时请明确指定 `demo`，省略服务名会选择生产控制端。没有 Docker 时可[从源码构建](#在-linux-上构建带控制台的控制端)。
+
+## 部署自托管实例
+
+1. 按[部署指南](docs/deployment.md)选择 [Docker Compose](docs/docker.md) 或 [Linux systemd](docs/systemd.md)。生产控制端需要独立的管理员口令文件和数据目录，默认只在宿主机回环地址提供服务。
+2. 为远程管理和探针接入配置 HTTPS 与 WebSocket。登录后在「VPS 列表」添加节点，把一次性显示的密钥交给对应探针。
+3. 先保持探针授权列表为空，确认心跳上线。只对有权测量的目标配置本地授权和控制端任务。上线或升级前演练[备份与恢复](docs/backup.md)。
 
 ## 在 Linux 上构建带控制台的控制端
 
@@ -35,7 +47,7 @@ CGO_ENABLED=0 go build -o bin/singprobe-agent ./cmd/singprobe-agent
 
 `-tags ui` 将前端资源嵌入 `bin/singprobe`，运行时无需 Node.js 或外置 `web/dist`。独立探针 `bin/singprobe-agent` 无需前端资源。
 
-## 在本机查看演示
+## 用本机构建的程序查看演示
 
 演示不需要真实 VPS、密码或通知密钥。启动后访问 [本机控制台](http://127.0.0.1:9000/)。
 
@@ -62,4 +74,9 @@ curl -fsS 'http://127.0.0.1:9000/api/v1/analysis?target_id=1&bandwidth_target_id
 - [告警与通知](docs/alerts.md)
 - [Playwright 测试说明](e2e/README.md)
 - [本机资源占用与性能基线](docs/performance.md)
+- [安全审查与验证边界](docs/security.md)
 - [交接、已知限制及阶段验收条件](docs/handoff.md)
+
+## 许可证
+
+SingProbe 项目代码采用 [MIT 许可证](LICENSE)。第三方组件保留各自的许可证和版权声明。分发嵌入控制台的程序或镜像时，请一并核对[第三方许可清单](docs/deployment.md#分发前的许可核对)。

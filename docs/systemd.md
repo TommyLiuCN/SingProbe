@@ -20,7 +20,7 @@ sudo systemctl enable --now singprobe.service
 
 默认只监听 `127.0.0.1:9000`。待控制端完成初始化后，用 `/usr/local/bin/singprobe -check` 检查健康状态。通过 HTTPS 反向代理访问时，在 `/etc/singprobe/controller.env` 中设置 `SP_PUBLIC_ORIGIN` 为实际公开源，包含协议、域名和可选端口，不带路径。代理需转发 WebSocket。若修改 `SP_ADDR`，健康检查也要传入对应的 `-addr`。
 
-生产库位于 `/var/lib/singprobe/data/singprobe.db`，通知加密密钥位于 `/var/lib/singprobe/keys/notifications.key`。迁移已有实例时，在首次启动前恢复配套的库和原密钥，确保只有服务账户可读写。不要复用演示库。
+生产库位于 `/var/lib/singprobe/data/singprobe.db`，通知加密密钥位于 `/var/lib/singprobe/keys/notifications.key`。迁移已有实例时，在首次启动前按[停机备份与恢复](backup.md)恢复配套的库和原密钥，确保只有服务账户可读写。不要复用演示库。代理示例、节点登记和升级见[部署指南](deployment.md)。
 
 ## 独立探针
 

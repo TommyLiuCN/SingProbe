@@ -2,6 +2,8 @@
 
 在仓库根目录使用 Docker Engine、BuildKit 和 Compose v2。默认服务为生产控制端，演示和探针需显式选择。三个服务分别使用独立网络，容器以 UID/GID 10001 运行，根文件系统只读。首次构建需要获取基础镜像和项目依赖。只构建镜像可执行 `docker compose build controller agent`，Dockerfile 默认目标为 `controller`。
 
+以下变量可在项目根目录的 `.env` 中设置。口令和令牌只填写宿主机文件路径。切换目录或设置 `COMPOSE_PROJECT_NAME` 会影响卷的选择。接入 HTTPS、登记节点和升级见[部署指南](deployment.md)。
+
 ## 本地演示
 
 ```sh
@@ -25,7 +27,7 @@ docker compose exec controller /usr/local/bin/singprobe -check
 
 生产控制端默认只发布到 [127.0.0.1:9000](http://127.0.0.1:9000/)。宿主机端口分别用 `SP_PORT` 和 `SP_DEMO_PORT` 设置。远程探针应通过 HTTPS 接入。
 
-SQLite 和通知加密密钥分别保存在 `production-data` 和 `notification-keys` 卷。停止控制端后分别备份，恢复时配对使用。保留原 Compose 项目名以复用原有卷。普通 `docker compose down` 保留命名卷，附加 `-v` 会删除卷和持久数据。
+SQLite 和通知加密密钥分别保存在 `production-data` 和 `notification-keys` 卷。按[停机备份与恢复](backup.md)配对保存。保留原 Compose 项目名以复用原有卷。普通 `docker compose down` 保留命名卷，附加 `-v` 会删除卷和持久数据。替换管理员口令文件后用 `docker compose up -d --force-recreate controller` 重新挂载。
 
 ## 独立探针
 
