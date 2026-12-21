@@ -61,4 +61,5 @@ curl -fsS 'http://127.0.0.1:9000/api/v1/analysis?target_id=1&bandwidth_target_id
 - [演示数据与场景](docs/demo.md)
 - [告警与通知](docs/alerts.md)
 - [Playwright 测试说明](e2e/README.md)
+- [本机资源占用与性能基线](docs/performance.md)
 - [交接、已知限制及阶段验收条件](docs/handoff.md)
