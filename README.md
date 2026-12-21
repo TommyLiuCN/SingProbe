@@ -2,7 +2,7 @@
 
 自托管的分布式 VPS 网络质量监测与评测平台，目标版本为 v0.1.0。
 
-**开发中。** 控制端可将 React 控制台与 Go API 打包为单个可执行文件。可使用 [Docker Compose](docs/docker.md) 启动隔离演示、生产控制端或独立探针。systemd 和正式安装流程仍待交付。详见[开发进度](docs/progress.md)和[交接清单](docs/handoff.md)。
+**开发中。** 控制端可将 React 控制台与 Go API 打包为单个可执行文件。可使用 [Docker Compose](docs/docker.md) 启动隔离演示、生产控制端或独立探针，也可在 Linux 上用 [systemd](docs/systemd.md) 分别管理控制端和探针。详见[开发进度](docs/progress.md)和[交接清单](docs/handoff.md)。
 
 ## 用 Docker Compose 查看演示
 
