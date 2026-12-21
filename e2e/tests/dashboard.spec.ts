@@ -6,12 +6,24 @@ async function heading(page: Page, name: string) {
   await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible()
 }
 
-async function navigate(page: Page, name: string) {
-  const menu = page.getByRole('button', { name: '打开导航' })
-  if (await menu.isVisible()) await menu.click()
-  await page.getByRole('link', { name, exact: true }).first().click()
+async function navigate(page: Page, name: string, touch = false) {
+  if (touch) {
+    await page.getByRole('button', { name: '打开导航' }).tap()
+    const menu = page.getByRole('dialog', { name: '移动导航' })
+    await menu.getByRole('link', { name, exact: true }).tap()
+    await expect(menu).toBeHidden()
+  } else {
+    await page.getByRole('link', { name, exact: true }).first().click()
+  }
   await heading(page, name)
   await expect(page.getByText('加载中', { exact: true })).toHaveCount(0)
+}
+
+async function checkLayout(page: Page, width: number, name: string) {
+  await expect(page.getByText(/演示模式.*模拟数据/).first()).toBeVisible()
+  await page.evaluate(() => document.fonts.ready.then(() => undefined))
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth), name)
+    .toBeLessThanOrEqual(width + 1)
 }
 
 const chart = (page: Page) => page.getByRole('img', { name: '网络延迟趋势' }).first()
@@ -52,19 +64,33 @@ test('概览接收实时刷新，三条模拟线路均可访问，详情展示�
   await expect.poll(() => updates.some(ts => Number.isInteger(ts) && ts > 0), { timeout: 25_000 }).toBe(true)
 })
 
-for (const [device, width, height] of [['手机', 375, 812], ['平板', 820, 1180]] as const) {
+for (const [device, width, height, touch] of [
+  ['桌面', 1440, 960, false],
+  ['窄屏手机', 320, 568, true],
+  ['手机', 375, 812, true],
+  ['平板', 820, 1180, true],
+] as const) {
   test.describe(device, () => {
-    test.use({ isMobile: true, hasTouch: true, viewport: { width, height } })
-    test('小屏可导航且页面主体无横向溢出', async ({ page, demo }) => {
+    test.use({ isMobile: touch, hasTouch: touch, viewport: { width, height } })
+    test('八个页面可导航且主体无横向溢出', async ({ page, demo }) => {
+      const follow = (name: string) => {
+        const link = page.getByRole('link', { name, exact: true }).first()
+        return touch ? link.tap() : link.click()
+      }
       await openConsole(page, demo)
       await heading(page, '全局概览')
       await painted(chart(page))
       for (const name of ['全局概览', 'VPS 列表', '实时网络监测', '多节点对比', '历史趋势', '事件与告警', '系统设置']) {
-        if (name !== '全局概览') await navigate(page, name)
-        await expect(page.getByText(/演示模式.*模拟数据/).first()).toBeVisible()
-        await page.evaluate(() => document.fonts.ready.then(() => undefined))
-        await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth), name)
-          .toBeLessThanOrEqual(width + 1)
+        if (name !== '全局概览') await navigate(page, name, touch)
+        await checkLayout(page, width, name)
+        if (name === 'VPS 列表') {
+          await follow('详情')
+          await expect(page).toHaveURL(/#\/nodes\/\d+$/)
+          await expect(page.getByText('模拟节点，无探针密钥', { exact: true })).toBeVisible()
+          await checkLayout(page, width, '节点详情')
+          await follow('返回列表')
+          await heading(page, name)
+        }
       }
     })
   })

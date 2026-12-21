@@ -48,7 +48,12 @@ async function runServer(demo: boolean, use: (server: Server) => Promise<void>) 
   if (demo) args.push('-demo')
 
   const password = randomBytes(24).toString('base64url')
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('SP_')))
+  // SQLite can spill the initial demo transaction to temporary files.
+  // Keep them inside the same private directory as the test database.
+  const env = {
+    ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('SP_'))),
+    TMPDIR: dir, TMP: dir, TEMP: dir,
+  }
   const controlEnv = demo ? env : { ...env, SP_ADMIN_PASSWORD: password }
   const child = spawn(bin, args, { cwd: dir, env: controlEnv, stdio: ['ignore', 'ignore', 'pipe'] })
   let log = ''
