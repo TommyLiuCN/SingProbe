@@ -64,10 +64,26 @@ server {
 
 ## 分发前的许可核对
 
-项目自身的 [MIT 许可证](../LICENSE) 与架构文档一致，采用 [MIT 标准文本](https://opensource.org/license/mit)。发布二进制或镜像时，按所用版本收集实际打包组件的许可和声明。以下是源码核对入口，当前构建没有自动生成完整的第三方声明包。
+项目代码采用 [MIT 许可证](../LICENSE)，当前署名为 `Copyright (c) 2026 SingProbe contributors`。下表按 v0.1.0 默认 Linux amd64 构建核对 [Go 模块](../go.mod)、[前端锁文件](../web/package-lock.json)和包内声明。项目许可证另行随附。
 
-| 范围 | 核对位置 |
+| 范围 | 组件、版本及声明来源 |
 | --- | --- |
-| Go 控制端与探针 | 用 `go version -m` 分别检查两个程序，对照 [go.mod](../go.mod)、Go 工具链及实际链接模块中的 LICENSE 和附加声明。控制端还需检查 SQLite 驱动。 |
-| React 控制台 | 依照 [前端锁文件](../web/package-lock.json) 核对 React、React DOM、scheduler、tslib 和 lucide-react 等包中的许可文件，保留图标包内的 ISC 与 MIT 两部分说明。 |
-| 图表、字体和容器 | 检查 ECharts 的 LICENSE、NOTICE 和 licenses 目录，zrender 的 BSD 声明及 Inter 字体的 OFL 文本。分发容器时另核对最终镜像中的系统组件。 |
+| 两个程序 | Go 1.26.5 的 `LICENSE` 和 `PATENTS`。本次工具链自带的 x/crypto、x/net、x/sys、x/text 对应文件与其一致 |
+| 控制端 | gorilla/websocket v1.5.3 的 BSD 两条款及 AUTHORS，go-sqlite3 v1.14.55 的 MIT，以及内置 SQLite 3.55.0 在 `sqlite3-binding.h` 中的声明 |
+| 探针 | golang.org/x/net v0.65.0 和 golang.org/x/sys v0.51.0 的 `LICENSE` 和 `PATENTS` |
+| 控制台 | React 和 React DOM 19.3.1、scheduler 0.28.0 的 MIT，tslib 2.3.0 的 0BSD 和 `CopyrightNotice.txt` |
+| 图表 | ECharts 6.1.0 的 Apache-2.0、`NOTICE`、`licenses/LICENSE-d3`，zrender 6.1.0 的 BSD 三条款 |
+| 图标与字体 | lucide-react 1.94.0 的 `LICENSE` 同时含 Lucide 的 ISC 和 Feather 的 MIT。@fontsource-variable/inter 5.3.2 的 Inter 字体采用 OFL-1.1 |
+| 注入的前端代码 | Vite 8.4.4 的预加载辅助代码及 Rolldown 1.5.1 的运行时。保留两包的许可和附加声明，文件也列出了构建工具使用的组件 |
+
+在干净源码执行 `make build` 后，可用 Python 3.9 以上版本从仓库根目录离线生成应用声明草稿。保留本次构建的 Go 缓存和 `web/node_modules`。
+
+```sh
+set -eu
+go version -m bin/singprobe bin/singprobe-agent
+notice_dir=$(mktemp -d)
+python3 scripts/notices.py > "$notice_dir/THIRD-PARTY-NOTICES.txt"
+printf '%s\n' "$notice_dir/THIRD-PARTY-NOTICES.txt"
+```
+
+[收集脚本](../scripts/notices.py)按两个程序的默认构建条件运行 `go list`，对照锁文件核验列出的前端包版本。缺少声明、遇到未列入清单的 Go 模块或新增非开发前端包时会停止。仅使用成功生成的草稿。最终仍需对照程序模块、嵌入资源和构建选项复核，另查动态链接库和实际容器基础镜像的系统组件。脚本不会修改程序或镜像。详见[发布清单](acceptance.md#发布清单)。

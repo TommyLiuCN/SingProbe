@@ -2,7 +2,7 @@
 
 SingProbe 是轻量、自托管的分布式 VPS 网络质量监测与评测平台。一个 Go 控制端提供 React 控制台、API 和 SQLite 存储，每台 VPS 上的独立 Linux 探针主动连接控制端，无需为探针开放入站端口。
 
-**v0.1.0 开发中。** 已在本机验证演示、节点接入和历史查询，真实 VPS 与生产部署尚未验收。当前进度见[开发记录](docs/progress.md)。
+**v0.1.0 已通过本机隔离验收，尚未发布。** 真实 VPS、外发通知与生产部署尚未验证。详见[验收报告与发布清单](docs/acceptance.md)和[开发记录](docs/progress.md)。
 
 - 查看延迟、丢包、可用率、网络路径和受限下载吞吐量。探针只对明确授权的目标发起测量。
 - 按同一目标和时间窗口比较节点，查看高峰表现与评分。缺测单独展示，不计为失败。
@@ -75,7 +75,7 @@ curl -fsS 'http://127.0.0.1:9000/api/v1/analysis?target_id=1&bandwidth_target_id
 - [Playwright 测试说明](e2e/README.md)
 - [本机资源占用与性能基线](docs/performance.md)
 - [安全审查与验证边界](docs/security.md)
-- [交接、已知限制及阶段验收条件](docs/handoff.md)
+- [初始交接快照与阶段验收条件](docs/handoff.md)
 
 ## 许可证
 
