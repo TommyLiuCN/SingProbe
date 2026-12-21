@@ -1,0 +1,70 @@
+x-runtime: &runtime
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+  stop_grace_period: 15s
+
+services:
+  controller:
+    <<: *runtime
+    build:
+      context: .
+      target: controller
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${SP_PORT:-9000}:9000"
+    environment:
+      SP_ADMIN_PASSWORD_FILE: /run/secrets/admin_password
+      SP_KEY_FILE: /var/lib/singprobe/keys/notifications.key
+      SP_PUBLIC_ORIGIN: "${SP_PUBLIC_ORIGIN:-}"
+    secrets: [admin_password]
+    volumes:
+      - production-data:/var/lib/singprobe/data
+      - notification-keys:/var/lib/singprobe/keys
+
+  demo:
+    <<: *runtime
+    profiles: [demo]
+    build:
+      context: .
+      target: controller
+    command: ["-demo"]
+    ports:
+      - "127.0.0.1:${SP_DEMO_PORT:-9001}:9000"
+    networks: [demo]
+    volumes:
+      - demo-data:/var/lib/singprobe/data
+
+  agent:
+    <<: *runtime
+    profiles: [agent]
+    build:
+      context: .
+      target: agent
+    restart: unless-stopped
+    environment:
+      SP_AGENT_SERVER: "${SP_AGENT_SERVER:-}"
+      SP_AGENT_TOKEN_FILE: /run/secrets/agent_token
+      SP_AGENT_ALLOW: "${SP_AGENT_ALLOW:-}"
+    secrets: [agent_token]
+    networks: [agent]
+    volumes:
+      - agent-state:/var/lib/singprobe/data
+
+secrets:
+  admin_password:
+    file: "${SP_ADMIN_PASSWORD_FILE:-./secrets/admin_password}"
+  agent_token:
+    file: "${SP_AGENT_TOKEN_FILE:-./secrets/agent_token}"
+
+volumes:
+  production-data:
+  notification-keys:
+  demo-data:
+  agent-state:
+
+networks:
+  demo:
+  agent:

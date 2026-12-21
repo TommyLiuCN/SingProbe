@@ -19,6 +19,7 @@ coverage.out
 .DS_Store
 
 # Local credentials and agent traffic state
+/secrets/
 *.db.key
 *.sqlite.key
 *.token
