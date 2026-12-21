@@ -10,6 +10,7 @@ import (
 
 	"github.com/singprobe/singprobe/internal/alerts"
 	"github.com/singprobe/singprobe/internal/model"
+	"github.com/singprobe/singprobe/internal/store"
 )
 
 type roundTrip func(*http.Request) (*http.Response, error)
@@ -116,6 +117,75 @@ func TestCooldownAndSustainedBreach(t *testing.T) {
 	check(t, err)
 	if len(history) != 3 {
 		t.Fatal("flaps not recorded")
+	}
+}
+
+func TestHeartbeatToRecoveryAcrossCooldown(t *testing.T) {
+	ctx := t.Context()
+	f := setup(t, false)
+	check(t, f.SetChannels(ctx, hook()))
+	rules, err := f.Rules(ctx)
+	check(t, err)
+	for i := range rules {
+		if rules[i].Kind == "latency" {
+			rules[i].CooldownSec = 90
+		}
+	}
+	check(t, f.SetRules(ctx, rules))
+	node, token, err := store.SaveNode(ctx, f.db, 0, store.NodeInput{Name: "测试节点", BillingMonths: 1}, start-60)
+	check(t, err)
+	target := f.target("测试服务", node.ID)
+
+	type notification struct {
+		Status string      `json:"status"`
+		Event  model.Event `json:"event"`
+	}
+	var received []notification
+	f.SetTestTransport(roundTrip(func(r *http.Request) (*http.Response, error) {
+		var msg notification
+		check(t, json.NewDecoder(r.Body).Decode(&msg))
+		if r.URL.String() != hookURL || msg.Event.NodeID != node.ID || msg.Event.TargetID != target.ID || msg.Event.Kind != "latency" {
+			t.Fatal("unexpected notification destination or scope")
+		}
+		received = append(received, msg)
+		return reply(http.StatusNoContent, ""), nil
+	}))
+
+	for _, step := range []struct {
+		sec     int64
+		latency float64 // negative denotes a missing observation
+		want    int
+	}{
+		{0, 200, 1}, {15, -1, 1}, {30, 199, 2},
+		{45, 210, 2}, {60, 190, 2}, // both transitions suppressed
+		{75, 220, 2}, {90, -1, 2}, // cooldown elapsed without a fresh reading
+		{105, 230, 3}, {120, 240, 3}, {135, 180, 4},
+	} {
+		now := start + step.sec
+		r := model.Result{TargetID: target.ID, At: now, Status: "missing", Reason: "permission"}
+		if step.latency >= 0 {
+			r.Status, r.Reason, r.LatencyMS, r.LossPct = "ok", "", &step.latency, new(float64)
+		}
+		_, err := store.Heartbeat(ctx, f.db, token, model.Heartbeat{Results: []model.Result{r}}, now)
+		check(t, err)
+		f.tick(now)
+		check(t, f.Deliver(ctx, now))
+		if len(received) != step.want {
+			t.Fatalf("at +%ds: got %d notifications, want %d", step.sec, len(received), step.want)
+		}
+	}
+	f.pending(0)
+	history, err := f.Events(ctx, node.ID, false, 10)
+	check(t, err)
+	if len(history) != 3 || history[1].StartedAt != start+45 || history[1].ResolvedAt != start+60 {
+		t.Fatalf("missing suppressed incident: %+v", history)
+	}
+	for i, event := range []model.Event{history[2], history[0]} {
+		firing, recovery := received[2*i], received[2*i+1]
+		if firing.Status != "firing" || firing.Event.ID != event.ID || firing.Event.ResolvedAt != 0 ||
+			recovery.Status != "resolved" || recovery.Event != event || event.ResolvedAt == 0 {
+			t.Fatalf("mismatched firing and recovery for event %d", event.ID)
+		}
 	}
 }
 
