@@ -1,11 +1,18 @@
 # SingProbe 开发进度
 
-目标 **v0.1.0** · **P2 部署与交付已完成本地验收，尚未发布** · 本地分支 `work`（TommyLiuCN/SingProbe）
+**[v0.1.0 正式版](https://github.com/TommyLiuCN/SingProbe/releases/tag/v0.1.0) 已于 2026-12-28 发布** · P2 部署与交付完成 · 公开仓库 `TommyLiuCN/SingProbe` · 默认分支 `main` · 开发分支 `work`
 
 - 接管基线 `f8350a3` 已有 Go 控制端、SQLite、独立探针、模拟引擎、分析、告警及六个控制台页面。范围和限制见 [交接清单](handoff.md)。
-- **P0、P1、P2 共 24 项均已完成并验证。** 当前无进行中任务或下一编号。后续按用户指定范围处理[发布清单](acceptance.md#发布清单)或新任务。未经授权不推送、不创建 PR、不打标签、不发布、不部署到生产环境。
-- 已知限制见[验收报告](acceptance.md#已知限制)。真实 VPS、外发通知、实体手机、远端 CI 和跨版本回滚未验。分发前需核对最终产物、署名及镜像系统组件。
-- 续做时先读本页，检查分支与工作区。单代理，每次“继续”只做一项，局部验证、检查差异、更新本页并本地提交后停止。未经授权不推送、不外发通知、不访问真实测量目标。
+- **P0、P1、P2 共 24 项均已完成并验证。** 当前无进行中任务。下一版本与任务范围待用户指定。
+- 真实 VPS、外发通知、实体手机、生产部署和跨版本回滚仍未验证。[验收报告](acceptance.md)保留发布前记录，发布及远端 CI 结果见下文。
+- 续做时先读本页，检查分支与工作区。单代理，每次“继续”只做一项，局部验证、检查差异、更新本页并本地提交后停止。未经授权不推送、不创建 PR、不打标签、不发布、不部署、不外发通知、不访问真实测量目标。
+
+## v0.1.0 下载与安装
+
+- 首次部署下载 [Linux amd64 完整包](https://github.com/TommyLiuCN/SingProbe/releases/download/v0.1.0/singprobe-v0.1.0-linux-amd64.tar.gz)。已有控制端时下载[独立探针包](https://github.com/TommyLiuCN/SingProbe/releases/download/v0.1.0/singprobe-agent-v0.1.0-linux-amd64.tar.gz)。两个包共用 [SHA256SUMS](https://github.com/TommyLiuCN/SingProbe/releases/download/v0.1.0/SHA256SUMS)。
+- 按 [README 安装步骤](../README.md#下载安装-v010)校验并解压。完整包可直接运行本机演示。正式安装按 [systemd 指南](systemd.md)操作，跳过两条 `make` 命令。使用 [Compose](docker.md) 时从标签 `v0.1.0` 的源码构建，本次未发布容器镜像。
+- [x] 发布标签 `v0.1.0` 指向 [`35aa1e5`](https://github.com/TommyLiuCN/SingProbe/commit/35aa1e531481845a0e8dbf59bc466ff256e76a69)。该提交的 [work CI](https://github.com/TommyLiuCN/SingProbe/actions/runs/50834750398) 和 [main CI](https://github.com/TommyLiuCN/SingProbe/actions/runs/52285661337) 均通过。
+- [x] 两个安装包均附许可证和第三方声明。匿名下载三个附件，逐字节比对和 SHA-256 校验通过。WSL Ubuntu 试装验证了 17 个嵌入资源、登录、空授权探针连续心跳及同版本数据库与通知密钥恢复。
 
 状态约定为 `[ ]` 待开始、`[~]` 进行中、`[x]` 已完成并验证、`[!]` 存在阻塞、`[-]` 已实现但尚未验证。
 
@@ -24,7 +31,8 @@
 
 ## 验证与待办
 
-- 最近验证（2026-12-21）P2-08 核对[验收报告](acceptance.md)、版本、链接和[第三方清单](deployment.md#分发前的许可核对)。离线生成草稿，23 份文件与 SQLite 声明匹配，6 项异常检查通过。草稿不入库，未制作发布包。
+- 最近验证（发布后文档更新）在 WSL Ubuntu 的两个空目录分别按 README 下载完整包和探针包，校验、解压和版本检查均通过。完整包演示显示 3 个模拟节点。标签源码包包含 Compose 配置与 Dockerfile。两份文档的本地链接及锚点检查通过。
+- P2-08 核对[验收报告](acceptance.md)、版本、链接和[第三方清单](deployment.md#分发前的许可核对)。离线生成草稿，23 份文件与 SQLite 声明匹配，6 项异常检查通过。
 - P2-07 从 `793182f` 干净源码通过 vet、Go 89 项及竞态复测、前端 19 项、嵌入检查和 Linux Playwright 16 项。systemd 重启与 429 自动恢复、仓库镜像 Compose 重建和新项目备份恢复均通过。详见[实测记录及限制](validation.md)。
 - P2-06 核对 [MIT 文本](../LICENSE)、文档链接及 14 段 Shell 示例。WSL 隔离实测 Nginx HTTPS 登录、跨源拒绝、WebSocket 101、空授权探针心跳及[备份恢复](backup.md)。原生文件操作与 Compose 测试卷通过完整性、WAL、密钥配对和非空目录保护检查。
 - P2-05 见[性能基线与复测命令](performance.md)。WSL 干净构建，空库控制端空闲 RSS 15.80 MiB，空授权探针 7.79 MiB。9 项 Go 基准各 3 组，默认和限单核共 180 次回环查询均通过，30 天 P95 分别为 116.33 和 130.44 ms。临时资源已清理。未测真实 VPS 和多用户并发。
